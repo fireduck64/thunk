@@ -67,7 +67,7 @@ Thunk's architecture decouples agent cognition from capabilities through an even
 
 * **Discord Adapter (`src/adapters/discord_adapter.py`):**
   * Connects Thunk to a Discord server using `discord.py`.
-  * Wakes the agent when messages arrive in allowed channels.
+  * Wakes the agent when messages arrive in allowed channels and replays missed channel history on startup/reconnect (up to `catchup_limit`, with an overflow notice if more were missed).
   * Relays agent responses directly back to the active Discord channel.
 
 ---

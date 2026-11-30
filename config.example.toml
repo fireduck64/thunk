@@ -167,6 +167,7 @@ outbox_topic = "thunk/agent/outbox"
 # Ensure you enable the "Message Content Intent" in the Bot settings.
 bot_token = "YOUR_DISCORD_BOT_TOKEN_HERE"
 images_dir = "data/thunk/images"      # Directory where incoming Discord image attachments are saved
+catchup_limit = 25                    # Max missed channel messages replayed in chronological order on startup/reconnect (0 = disable)
 # Optional: Restrict the bot to only listen and reply in a specific channel ID (integer)
 # allowed_channel_id = 123456789012345678
 
