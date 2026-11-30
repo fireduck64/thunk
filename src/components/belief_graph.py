@@ -193,6 +193,7 @@ Your job is to review new Boss belief declarations (`belief_inbox`) and recent t
    - `"related_to"`: Associative conceptual link (`weight` between `0.2` and `1.0`).
 
 ### Output Format
+Keep any internal reasoning brief and focused (<400 tokens)—do not re-audit every line repeatedly.
 Output STRICT JSON ONLY (no markdown prose, no commentary) matching this exact schema:
 {
   "add_beliefs": [

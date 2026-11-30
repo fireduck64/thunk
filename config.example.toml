@@ -74,7 +74,7 @@ flush_inbox_immediately = true
 # Seed belief_archivist_last_log_id to MAX(archival_log.id) on first init so existing DBs don't replay ancient history
 bootstrap_from_latest = true
 
-# Big-model routing (point at a stateless/offload slot or Gemini so mind/social KV caches stay intact)
+# Big-model routing (point at a stateless/offload slot or Gemini e.g. provider = "gemini", model = "gemini-4-carbon" so mind/social KV caches stay intact)
 # Falls back to [llm] provider/endpoint/model settings if omitted/empty
 provider = ""
 api_url = ""
