@@ -80,7 +80,7 @@ provider = ""
 api_url = ""
 api_key = ""
 model = "gemma4:31b"
-extra_headers = { "X-Agent-ID" = "thunk-belief-archivist" }
+extra_headers = { "X-Agent-ID" = "thunk-belief-archivist", "X-Cache-Scope" = "stateless" }
 
 # ExecutiveAssistant spidering defaults
 default_spider_depth = 1

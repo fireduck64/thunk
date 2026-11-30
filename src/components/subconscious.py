@@ -31,7 +31,10 @@ class SubconsciousRecallComponent(BaseComponent):
         self.client = AsyncOpenAI(
             base_url=self.api_url,
             api_key=self.api_key,
-            default_headers={"X-Agent-ID": f"{self.agent_name}-{self.thread_id}-subconscious"},
+            default_headers={
+                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-subconscious",
+                "X-Cache-Scope": "stateless",
+            },
             timeout=httpx.Timeout(None)
         )
         self.internal_memory_components = []

@@ -108,7 +108,10 @@ class CriticComponent(BaseComponent):
                         "messages": [{"role": "user", "content": prompt}],
                         "temperature": 0.7,
                         "max_tokens": self.max_output_tokens,
-                        "extra_headers": {"X-Agent-ID": f"{agent_name}-{thread_id}-critic"},
+                        "extra_headers": {
+                            "X-Agent-ID": f"{agent_name}-{thread_id}-critic",
+                            "X-Cache-Scope": "stateless",
+                        },
                         "stream": True,
                         "stream_options": {"include_usage": True},
                     }

@@ -174,28 +174,50 @@ def test_discord_expand_user_and_role_mentions():
 
 
 @pytest.mark.asyncio
-async def test_x_agent_id_headers(monkeypatch):
-    """Verifies X-Agent-ID: <agent_name>-<thread_name>-<component> headers are attached on all LLM and embedding clients/requests."""
+async def test_x_agent_id_headers(monkeypatch, tmp_path):
+    """Verifies X-Agent-ID and X-Cache-Scope: stateless headers on stateless LLM/embedding calls while keeping AgentCore stateful."""
     import requests
     from src.core.agent import AgentCore
     from src.components.subconscious import SubconsciousRecallComponent
     from src.components.spreading_activation import SpreadingActivationComponent
+    from src.components.executive_assistant import ExecutiveAssistantComponent
+    from src.components.memory_gardener import MemoryGardenerComponent
+    from src.components.belief_graph import BeliefArchivist
+    from src.components.tiered import TieredMemoryComponent
     from src.components.vector_memory import VectorMemoryComponent
     from src.components.knowledge import KnowledgeBaseComponent
+    from src.tools.ingest import get_embedding as ingest_get_embedding
+    from src.tools.query import get_embedding as query_get_embedding
 
     agent = AgentCore()
     assert agent.client.default_headers.get("X-Agent-ID") == f"{agent.name}-main-core"
+    assert "X-Cache-Scope" not in agent.client.default_headers
 
     reader_agent = AgentCore(thread_id="reader")
     assert reader_agent.client.default_headers.get("X-Agent-ID") == f"{reader_agent.name}-reader-core"
+    assert "X-Cache-Scope" not in reader_agent.client.default_headers
 
     sub = SubconsciousRecallComponent(thread_id="social")
     assert sub.client.default_headers.get("X-Agent-ID") == f"{agent.name}-social-subconscious"
+    assert sub.client.default_headers.get("X-Cache-Scope") == "stateless"
 
     sa = SpreadingActivationComponent(persist=False, thread_id="reader")
     assert sa.client.default_headers.get("X-Agent-ID") == f"{agent.name}-reader-spreading_activation"
+    assert sa.client.default_headers.get("X-Cache-Scope") == "stateless"
 
-    # Critic extra_headers check
+    ea = ExecutiveAssistantComponent(thread_id="mind", enabled=True)
+    assert ea.client.default_headers.get("X-Agent-ID") == f"{agent.name}-mind-executive_assistant"
+    assert ea.client.default_headers.get("X-Cache-Scope") == "stateless"
+
+    mg = MemoryGardenerComponent(thread_id="mind")
+    assert mg.client.default_headers.get("X-Agent-ID") == f"{agent.name}-mind-memory_gardener"
+    assert mg.client.default_headers.get("X-Cache-Scope") == "stateless"
+
+    arch = BeliefArchivist(db_path=str(tmp_path / "arch.db"), provider="openai", api_url="http://localhost:11450/v1")
+    assert arch.client.default_headers.get("X-Agent-ID") == f"{agent.name.lower()}-belief-archivist"
+    assert arch.client.default_headers.get("X-Cache-Scope") == "stateless"
+
+    # Critic & TieredMemory extra_headers check
     captured_critic_kwargs = {}
 
     class DummyMsg:
@@ -216,9 +238,36 @@ async def test_x_agent_id_headers(monkeypatch):
 
     reader_agent._accumulate_stream = mock_acc
     await critic._evaluate_progress()
-    assert captured_critic_kwargs.get("extra_headers") == {"X-Agent-ID": f"{reader_agent.name}-reader-critic"}
+    assert captured_critic_kwargs.get("extra_headers") == {
+        "X-Agent-ID": f"{reader_agent.name}-reader-critic",
+        "X-Cache-Scope": "stateless",
+    }
 
-    # Embeddings requests.post headers check
+    class FastTok:
+        def encode(self, t):
+            return (t or "").split()
+
+        def decode(self, toks):
+            return " ".join(toks)
+
+    mem_db = str(tmp_path / "mem_hdr.db")
+    mem = TieredMemoryComponent(db_path=mem_db, thread_id="reader", tokenizer=FastTok())
+    try:
+        mem.low_watermark = 2
+        reader_agent.messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "one two three four five six seven eight"},
+        ]
+        captured_critic_kwargs.clear()
+        await mem._compress_memory(reader_agent)
+        assert captured_critic_kwargs.get("extra_headers") == {
+            "X-Agent-ID": f"{reader_agent.name}-reader-memory",
+            "X-Cache-Scope": "stateless",
+        }
+    finally:
+        mem._lock_file.close()
+
+    # Embeddings requests.post headers check across components and CLI tools
     captured_headers = []
 
     class DummyResp:
@@ -238,10 +287,20 @@ async def test_x_agent_id_headers(monkeypatch):
     vm = VectorMemoryComponent(collection_name="test_agent_memory", thread_id="worker")
     vm._get_embedding("hello")
     assert captured_headers[-1].get("X-Agent-ID") == f"{agent.name}-worker-vector_memory"
+    assert captured_headers[-1].get("X-Cache-Scope") == "stateless"
 
     kb = KnowledgeBaseComponent(thread_id="reader")
     kb._get_embedding("world")
     assert captured_headers[-1].get("X-Agent-ID") == f"{agent.name}-reader-knowledge"
+    assert captured_headers[-1].get("X-Cache-Scope") == "stateless"
+
+    ingest_get_embedding("chunk", "http://localhost:11450/api/embeddings", "nomic-embed-text", "", agent_name=agent.name)
+    assert captured_headers[-1].get("X-Agent-ID") == f"{agent.name}-main-ingest"
+    assert captured_headers[-1].get("X-Cache-Scope") == "stateless"
+
+    query_get_embedding("search", "http://localhost:11450/api/embeddings", "nomic-embed-text", "", agent_name=agent.name)
+    assert captured_headers[-1].get("X-Agent-ID") == f"{agent.name}-main-query"
+    assert captured_headers[-1].get("X-Cache-Scope") == "stateless"
 
 
 @pytest.mark.asyncio

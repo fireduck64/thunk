@@ -182,7 +182,8 @@ class ExecutiveAssistantComponent(BaseComponent):
             base_url=self.api_base,
             api_key=self.api_key,
             default_headers={
-                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-executive_assistant"
+                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-executive_assistant",
+                "X-Cache-Scope": "stateless",
             },
             timeout=httpx.Timeout(None),
         )

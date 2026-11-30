@@ -8,7 +8,10 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
 from src.utils.config import load_config, set_config_path
 
 def get_embedding(text: str, ollama_url: str, embedding_model: str, api_key: str, agent_name: str = "Thunk", thread_id: str = "main") -> list[float]:
-    headers = {"X-Agent-ID": f"{agent_name}-{thread_id}-query"}
+    headers = {
+        "X-Agent-ID": f"{agent_name}-{thread_id}-query",
+        "X-Cache-Scope": "stateless",
+    }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
         

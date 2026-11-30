@@ -680,7 +680,10 @@ class TieredMemoryComponent(BaseComponent):
                             "model": agent.model,
                             "messages": [{"role": "user", "content": prompt}],
                             "max_tokens": self.max_summary_tokens,
-                            "extra_headers": {"X-Agent-ID": f"{agent_name}-{thread_id}-memory"},
+                            "extra_headers": {
+                                "X-Agent-ID": f"{agent_name}-{thread_id}-memory",
+                                "X-Cache-Scope": "stateless",
+                            },
                             "stream": True,
                             "stream_options": {"include_usage": True},
                         }

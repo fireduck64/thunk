@@ -118,7 +118,10 @@ class VectorMemoryComponent(BaseComponent):
         """Helper to call the embeddings API."""
         agent_name = getattr(getattr(self, "agent", None), "name", None) or getattr(self, "agent_name", "Thunk")
         thread_id = getattr(getattr(self, "agent", None), "thread_id", None) or getattr(self, "thread_id", "main") or "main"
-        headers = {"X-Agent-ID": f"{agent_name}-{thread_id}-vector_memory"}
+        headers = {
+            "X-Agent-ID": f"{agent_name}-{thread_id}-vector_memory",
+            "X-Cache-Scope": "stateless",
+        }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
             

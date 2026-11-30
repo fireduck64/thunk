@@ -64,7 +64,8 @@ class MemoryGardenerComponent(BaseComponent):
             base_url=self.api_url,
             api_key=self.api_key,
             default_headers={
-                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-memory_gardener"
+                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-memory_gardener",
+                "X-Cache-Scope": "stateless",
             },
             timeout=httpx.Timeout(None),
         )

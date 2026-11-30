@@ -1197,7 +1197,10 @@ class BeliefArchivist:
             cfg_model = str(llm_cfg.get("model_name") or "gemma4:31b").strip()
         self.model = cfg_model
 
-        default_headers = {"X-Agent-ID": f"{self.agent_name.lower()}-belief-archivist"}
+        default_headers = {
+            "X-Agent-ID": f"{self.agent_name.lower()}-belief-archivist",
+            "X-Cache-Scope": "stateless",
+        }
         cfg_headers = extra_headers if extra_headers is not None else bg_cfg.get("extra_headers")
         if isinstance(cfg_headers, dict):
             for hk, hv in cfg_headers.items():
