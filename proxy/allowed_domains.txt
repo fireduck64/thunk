@@ -1,6 +1,7 @@
 # --- Town ---
 (^|\.)supabase\.co$
 (^|\.)everybody\.codes$
+(^|\.)adventofcode\.com$
 
 
 # --- Python (pip) ---

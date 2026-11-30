@@ -9,7 +9,7 @@ COPY requirements.txt .
 RUN pip3 install --no-cache-dir --break-system-packages \
     --extra-index-url https://download.pytorch.org/whl/cpu \
     -r requirements.txt \
-    numpy pandas networkx sympy matplotlib lenstronomy
+    numpy pandas networkx sympy matplotlib lenstronomy advent-of-code-data
 
 RUN apt-get update && apt-get install -y dc jq curl wget sqlite3 imagemagick ffmpeg xxd util-linux default-jdk-headless \
     golang build-essential gfortran meson ninja-build pkg-config libsqlite3-dev ripgrep git tree bc file procps ca-certificates
