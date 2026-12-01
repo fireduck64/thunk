@@ -33,6 +33,7 @@ from src.components.video_watcher import VideoWatcherComponent, LobsterWatchMana
 from src.components.oracle import OracleComponent
 from src.components.image_gen import ImageGenComponent
 from src.components.speaker import SpeakerComponent
+from src.components.robot import RobotComponent
 from src.components.skills import SkillComponent
 from src.components.workspace import WorkspaceComponent
 from src.components.thread_presence import ThreadRegistry, ThreadPresenceComponent
@@ -173,6 +174,17 @@ def _register_thread_components(
 
     if _wants("speaker", "speakercomponent"):
         agent.register_component(SpeakerComponent())
+
+    robot_cfg = config.get("robot", {})
+    robot_enabled = bool(
+        robot_cfg.get("enabled", bool(robot_cfg.get("base_url") or robot_cfg.get("api_url")))
+    )
+    if requested is None:
+        if robot_enabled:
+            agent.register_component(RobotComponent(enabled=True))
+    elif _wants("robot", "robotcomponent", "scout", "moorebot") and robot_enabled:
+        agent.register_component(RobotComponent(enabled=True))
+
     if _wants("skills", "skillcomponent"):
         agent.register_component(SkillComponent())
 

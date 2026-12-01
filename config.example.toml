@@ -189,6 +189,12 @@ default_output_library = "discord_file"
 api_url = "http://ogog.1209k.com:13233/api/v1/say"
 voice_id = "YOUR_VOICE_ID_HERE"
 
+[robot]
+# Moorebot Scout HTTP/REST ROS gateway (vision camera, mecanum motion, sensors, and autonomous docking)
+enabled = false
+base_url = "http://ogog.1209k.com:8737"
+timeout_sec = 15.0
+
 [workspace]
 # Air-gapped Linux container workspace and read-only mind mirror
 enabled = false
