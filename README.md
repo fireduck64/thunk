@@ -24,8 +24,9 @@ Thunk's architecture decouples agent cognition from capabilities through an even
    * All modular capabilities inherit from `BaseComponent`.
    * Components can inject text into the system prompt, expose tools to the LLM, and subscribe to lifecycle events.
 
-4. **External Adapters (`src/adapters/`):**
+4. **External Adapters & Monitoring (`src/adapters/`, `src/utils/monitoring.py`):**
    * Interface adapters connect external protocols to the agent loop, waking the agent when messages arrive.
+   * Optional `ProcessReporter` (`[monitoring]`) posts 5-minute liveness heartbeats (`process-report-YYYY.MM.DD/_doc`, `process: "agent-<Name>"`, `success: 1.0`) to the `es-stats` / `lert` HTTP relay.
 
 ---
 

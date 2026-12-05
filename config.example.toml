@@ -212,6 +212,14 @@ max_output_chars = 6000
 # Set to true to print LLM output chunks to the console in real-time as they generate
 stream_output = true
 
+[monitoring]
+# Periodic process heartbeat POSTed to es-stats / lert relay (`{es_url}/{index_base}-YYYY.MM.DD/_doc`)
+enabled = false
+es_url = "http://metrics.1209k.com:9200"
+index_base = "process-report"
+# process_name = "agent-Thunk"        # Defaults automatically to "agent-<[agent].name>"
+interval_sec = 300.0                  # Report every 5 minutes (lert alerts after 15 minutes)
+
 # Optional: Multi-Thread Consciousness Configuration
 # When omitted, Thunk runs a single "main" thread with all enabled components and adapters.
 # Uncomment the sections below to split consciousness into concurrent specialized threads

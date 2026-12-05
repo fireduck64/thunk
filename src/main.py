@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from src.utils.config import set_config_path, load_config
 from src.utils.metrics import set_shared_tokenizer
+from src.utils.monitoring import ProcessReporter
 from src.core.agent import AgentCore
 from src.components.notes import StructuredNotesComponent
 from src.components.knowledge import KnowledgeBaseComponent
@@ -221,6 +222,9 @@ async def main():
             archivist = BeliefArchivist(log_file=shared_log_file)
             archivist_task = asyncio.create_task(archivist.run())
 
+        monitor = ProcessReporter()
+        monitor_task = asyncio.create_task(monitor.run()) if monitor.enabled else None
+
         try:
             await asyncio.gather(
                 agent.start(),
@@ -231,6 +235,9 @@ async def main():
             print("\nShutting down gracefully...")
         finally:
             await LobsterWatchManager.shutdown_all()
+            if monitor_task is not None:
+                monitor_task.cancel()
+                await asyncio.gather(monitor_task, return_exceptions=True)
             if archivist_task is not None:
                 archivist_task.cancel()
                 await asyncio.gather(archivist_task, return_exceptions=True)
@@ -284,12 +291,18 @@ async def main():
         archivist = BeliefArchivist(log_file=shared_log_file)
         archivist_task = asyncio.create_task(archivist.run())
 
+    monitor = ProcessReporter()
+    monitor_task = asyncio.create_task(monitor.run()) if monitor.enabled else None
+
     try:
         await asyncio.gather(*coroutines)
     except asyncio.CancelledError:
         print("\nShutting down gracefully...")
     finally:
         await LobsterWatchManager.shutdown_all()
+        if monitor_task is not None:
+            monitor_task.cancel()
+            await asyncio.gather(monitor_task, return_exceptions=True)
         if archivist_task is not None:
             archivist_task.cancel()
             await asyncio.gather(archivist_task, return_exceptions=True)
