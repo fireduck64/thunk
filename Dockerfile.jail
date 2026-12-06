@@ -12,7 +12,7 @@ RUN pip3 install --no-cache-dir --break-system-packages \
     numpy pandas networkx sympy matplotlib lenstronomy advent-of-code-data
 
 RUN apt-get update && apt-get install -y dc jq curl wget sqlite3 imagemagick ffmpeg xxd util-linux default-jdk-headless \
-    golang build-essential gfortran meson ninja-build pkg-config libsqlite3-dev ripgrep git tree bc file procps ca-certificates
+    golang build-essential gfortran meson ninja-build pkg-config libsqlite3-dev ripgrep git tree bc file procps ca-certificates gh
 
 RUN set -eu \
     && git clone https://github.com/sibirrer/fastell4py.git /tmp/fastell4py \
@@ -33,6 +33,7 @@ USER agent
 ENV GOPATH=/home/agent/go
 ENV PATH="/home/agent/go/bin:${PATH}"
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
+ENV GH_REPO=fireduck64/thunk
 
 RUN mkdir -p /home/agent/go-preload && cd /home/agent/go-preload \
     && go mod init preload \
