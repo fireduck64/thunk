@@ -10,6 +10,7 @@
 
 # --- Git ---
 (^|\.)github\.com$
+(^|\.)githubusercontent\.com$
 
 # --- Go Modules (optional, if you want live go get) ---
 (^|\.)golang\.org$
