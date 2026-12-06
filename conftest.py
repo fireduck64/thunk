@@ -1,3 +1,4 @@
+import socket
 import sys
 import os
 import pytest
@@ -136,3 +137,32 @@ def pytest_configure(config):
     _verify_test_config_isolation(cfg)
 
 
+
+
+# --- Integration-test auto-skip (single concern: Qdrant-dependent tests) ---
+
+def _probe_qdrant() -> str:
+    """Probes the configured Qdrant endpoint; returns '' if reachable, else a skip reason."""
+    try:
+        cfg = load_config()
+        host = cfg.get("vectordb", {}).get("host", "localhost")
+        port = int(cfg.get("vectordb", {}).get("port", 6333))
+    except Exception as exc:
+        return f"Qdrant probe: test config unreadable ({exc})"
+    endpoint = f"{host}:{port}"
+    try:
+        with socket.create_connection((host, port), timeout=2):
+            return ""
+    except OSError as exc:
+        return f"Qdrant endpoint {endpoint} unreachable: {exc}"
+
+
+def pytest_collection_modifyitems(config, items):
+    reason = _probe_qdrant()
+    if reason:
+        print(f"[integration auto-skip] {reason}", flush=True)
+    for item in items:
+        if "test_knowledge" in str(item.fspath):
+            item.add_marker(pytest.mark.integration)
+            if reason:
+                item.add_marker(pytest.mark.skip(reason=reason))

@@ -1,5 +1,7 @@
 import uuid
 import pytest
+
+pytestmark = pytest.mark.integration
 from qdrant_client import QdrantClient
 from qdrant_client.models import VectorParams, Distance, PointStruct
 from src.utils.config import load_config
