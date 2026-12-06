@@ -2,7 +2,6 @@ import json
 import re
 import time
 from typing import Any, Dict, List, Optional
-import httpx
 from openai import AsyncOpenAI
 
 from src.components.base import BaseComponent
@@ -67,7 +66,7 @@ class MemoryGardenerComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-memory_gardener",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
 
         self.spreading_comp = spreading_comp

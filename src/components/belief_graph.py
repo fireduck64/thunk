@@ -8,7 +8,6 @@ import sqlite3
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
-import httpx
 from openai import AsyncOpenAI
 
 from src.components.base import BaseComponent
@@ -1232,7 +1231,7 @@ class BeliefArchivist:
                 base_url=self.api_url,
                 api_key=self.api_key or "ollama",
                 default_headers=self.extra_headers,
-                timeout=httpx.Timeout(None),
+                timeout=None,
             )
             self.exec_location = infer_exec_location(self.api_url)
 

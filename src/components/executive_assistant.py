@@ -6,7 +6,6 @@ import os
 import re
 import time
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
-import httpx
 from openai import AsyncOpenAI
 
 from src.components.base import BaseComponent
@@ -185,7 +184,7 @@ class ExecutiveAssistantComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-executive_assistant",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
 
         self.notes_comp: Optional[StructuredNotesComponent] = notes_comp

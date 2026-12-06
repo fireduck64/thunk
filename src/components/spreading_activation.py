@@ -7,7 +7,6 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Tuple, Set
-import httpx
 from openai import AsyncOpenAI
 from src.components.base import BaseComponent
 from src.utils.config import load_config
@@ -89,7 +88,7 @@ class SpreadingActivationComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-spreading_activation",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
         self.internal_memory_components: List[Any] = []
         self.layer_1_pool: Dict[str, Layer1Item] = {}

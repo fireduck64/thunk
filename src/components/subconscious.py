@@ -1,7 +1,6 @@
 import asyncio
 import re
 from typing import Dict, Any
-import httpx
 from openai import AsyncOpenAI
 from src.components.base import BaseComponent
 from src.utils.config import load_config
@@ -35,7 +34,7 @@ class SubconsciousRecallComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-subconscious",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None)
+            timeout=None,
         )
         self.internal_memory_components = []
 

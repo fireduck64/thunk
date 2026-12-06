@@ -5,7 +5,6 @@ import inspect
 import sys
 import time
 import uuid
-import httpx
 from openai import AsyncOpenAI
 from openai.types.chat.chat_completion_message import ChatCompletionMessage
 from openai.types.chat.chat_completion_message_tool_call import ChatCompletionMessageToolCall, Function
@@ -126,7 +125,7 @@ class AgentCore:
             base_url=api_url,
             api_key=api_key,
             default_headers=default_headers,
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
         return client, infer_exec_location(api_url)
 
