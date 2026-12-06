@@ -17,11 +17,23 @@ services:
     volumes:
       - ./proxy/tinyproxy.conf:/etc/tinyproxy/tinyproxy.conf:ro
       - ./proxy/allowed_domains.txt:/etc/tinyproxy/allowed_domains.txt:ro
+    extra_hosts:
+      - "potato.1209k.com:host-gateway"
+      - "potato:host-gateway"
     networks:
       default:
       jail_net:
         aliases:
           - spark-git
+
+  jail-vectordb:
+    image: qdrant/qdrant:latest
+    container_name: jail-vectordb
+    restart: unless-stopped
+    volumes:
+      - jail_qdrant_data:/qdrant/storage
+    networks:
+      - jail_net
 
   vectordb:
     image: qdrant/qdrant:latest
@@ -52,6 +64,8 @@ services:
       - HTTPS_PROXY=http://workspace-proxy:8888
       - http_proxy=http://workspace-proxy:8888
       - https_proxy=http://workspace-proxy:8888
+      - NO_PROXY=localhost,127.0.0.1,::1,jail-vectordb,spark-git
+      - no_proxy=localhost,127.0.0.1,::1,jail-vectordb,spark-git
       # Persist any runtime `pip install` packages inside the mounted workspace!
       - PYTHONUSERBASE=/home/agent/workspace/.local
       - PIP_USER=1
@@ -89,6 +103,8 @@ services:
       - HTTPS_PROXY=http://workspace-proxy:8888
       - http_proxy=http://workspace-proxy:8888
       - https_proxy=http://workspace-proxy:8888
+      - NO_PROXY=localhost,127.0.0.1,::1,jail-vectordb,spark-git
+      - no_proxy=localhost,127.0.0.1,::1,jail-vectordb,spark-git
       # Persist any runtime `pip install` packages inside the mounted workspace!
       - PYTHONUSERBASE=/home/agent/workspace/.local
       - PIP_USER=1
@@ -113,6 +129,7 @@ volumes:
   qdrant_data:
     name: thunk_qdrant_data
     external: true
+  jail_qdrant_data:
   wisp_home:
   thunk_home:
 

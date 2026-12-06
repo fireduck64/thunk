@@ -4,9 +4,14 @@
 (^|\.)adventofcode\.com$
 
 
-# --- Python (pip) ---
+# --- Python (pip) & ML Hub ---
 (^|\.)pypi\.org$
 (^|\.)pythonhosted\.org$
+(^|\.)huggingface\.co$
+(^|\.)hf\.co$
+
+# --- Local LLM Proxy (ollama-smart-proxy on :11450) ---
+^potato(\.1209k\.com)?$
 
 # --- Git ---
 (^|\.)github\.com$
