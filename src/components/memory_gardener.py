@@ -67,7 +67,7 @@ class MemoryGardenerComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-memory_gardener",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
 
         self.spreading_comp = spreading_comp

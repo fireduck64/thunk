@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import sqlite3
@@ -24,6 +25,7 @@ class Layer1Item:
     age: int = 0
     last_similarity: float = 0.0
     groomed_at: int = 0
+    promotion_count: int = 0
 
     @property
     def priority(self) -> float:
@@ -43,6 +45,8 @@ class SpreadingActivationComponent(BaseComponent):
         db_path: str = None,
         persist: bool = True,
         thread_id: str = "main",
+        thermal_decay_rate: float = None,
+        habituation_penalty: float = None,
     ):
         self.config = load_config()
         self.agent_name = self.config.get("agent", {}).get("name", "Thunk")
@@ -89,9 +93,19 @@ class SpreadingActivationComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-spreading_activation",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
         self.internal_memory_components: List[Any] = []
+        if thermal_decay_rate is not None:
+            self.thermal_decay_rate = max(0.0, float(thermal_decay_rate))
+        else:
+            self.thermal_decay_rate = max(0.0, float(sa_cfg.get("thermal_decay_rate", 0.0)))
+
+        if habituation_penalty is not None:
+            self.habituation_penalty = max(0.0, float(habituation_penalty))
+        else:
+            self.habituation_penalty = max(0.0, float(sa_cfg.get("habituation_penalty", 0.0)))
+
         self.layer_1_pool: Dict[str, Layer1Item] = {}
 
         if self.persist:
@@ -153,6 +167,7 @@ class SpreadingActivationComponent(BaseComponent):
                             age INTEGER,
                             last_similarity REAL,
                             groomed_at INTEGER NOT NULL DEFAULT 0,
+                            promotion_count INTEGER NOT NULL DEFAULT 0,
                             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                             PRIMARY KEY (thread_id, id)
                         )
@@ -161,6 +176,8 @@ class SpreadingActivationComponent(BaseComponent):
                 cols_now = [row[1] for row in conn.execute("PRAGMA table_info(layer_1_pool)").fetchall()]
                 if "groomed_at" not in cols_now:
                     conn.execute("ALTER TABLE layer_1_pool ADD COLUMN groomed_at INTEGER NOT NULL DEFAULT 0")
+                if "promotion_count" not in cols_now:
+                    conn.execute("ALTER TABLE layer_1_pool ADD COLUMN promotion_count INTEGER NOT NULL DEFAULT 0")
         finally:
             conn.close()
 
@@ -170,10 +187,10 @@ class SpreadingActivationComponent(BaseComponent):
         conn = self._connect_db()
         try:
             rows = conn.execute(
-                "SELECT id, content, metadata, hits, age, last_similarity, groomed_at FROM layer_1_pool WHERE thread_id = ?",
+                "SELECT id, content, metadata, hits, age, last_similarity, groomed_at, promotion_count FROM layer_1_pool WHERE thread_id = ?",
                 (self.thread_id,),
             ).fetchall()
-            for row_id, content, meta_json, hits, age, last_sim, groomed_at in rows:
+            for row_id, content, meta_json, hits, age, last_sim, groomed_at, promotion_count in rows:
                 try:
                     metadata = json.loads(meta_json) if meta_json else {}
                 except Exception:
@@ -186,6 +203,7 @@ class SpreadingActivationComponent(BaseComponent):
                     age=int(age or 0),
                     last_similarity=float(last_sim or 0.0),
                     groomed_at=int(groomed_at or 0),
+                    promotion_count=int(promotion_count or 0),
                 )
             self._evict_pool()
         finally:
@@ -200,8 +218,8 @@ class SpreadingActivationComponent(BaseComponent):
                 conn.execute("DELETE FROM layer_1_pool WHERE thread_id = ?", (self.thread_id,))
                 conn.executemany(
                     """
-                    INSERT INTO layer_1_pool (thread_id, id, content, metadata, hits, age, last_similarity, groomed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO layer_1_pool (thread_id, id, content, metadata, hits, age, last_similarity, groomed_at, promotion_count)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     [
                         (
@@ -213,6 +231,7 @@ class SpreadingActivationComponent(BaseComponent):
                             item.age,
                             item.last_similarity,
                             int(getattr(item, "groomed_at", 0) or 0),
+                            int(getattr(item, "promotion_count", 0) or 0),
                         )
                         for item in self.layer_1_pool.values()
                     ],
@@ -279,10 +298,24 @@ class SpreadingActivationComponent(BaseComponent):
                     last_similarity=score,
                 )
 
+    def effective_priority(self, item: Layer1Item) -> float:
+        """
+        Computes effective priority from base hits / (age + 1), optionally modulated by:
+        - thermal_decay_rate: exponential cooling exp(-thermal_decay_rate * age)
+        - habituation_penalty: diminishing returns 1 / (1 + habituation_penalty * promotion_count)
+        When both parameters are 0.0 (default), returns item.priority unchanged.
+        """
+        score = item.priority
+        if self.thermal_decay_rate > 0.0 and item.age > 0:
+            score *= math.exp(-self.thermal_decay_rate * item.age)
+        if self.habituation_penalty > 0.0 and item.promotion_count > 0:
+            score /= (1.0 + self.habituation_penalty * item.promotion_count)
+        return score
+
     def _evict_pool(self) -> None:
         """
         4. Competitive Eviction:
-        If len(layer_1_pool) > layer_1_pool_size, sort descending by (priority, last_similarity)
+        If len(layer_1_pool) > layer_1_pool_size, sort descending by (effective_priority, last_similarity)
         and retain only the top layer_1_pool_size items.
         """
         if len(self.layer_1_pool) <= self.layer_1_pool_size:
@@ -290,7 +323,7 @@ class SpreadingActivationComponent(BaseComponent):
 
         sorted_items = sorted(
             self.layer_1_pool.values(),
-            key=lambda item: (item.priority, item.last_similarity),
+            key=lambda item: (self.effective_priority(item), item.last_similarity),
             reverse=True,
         )
         retained = sorted_items[: self.layer_1_pool_size]
@@ -313,7 +346,7 @@ class SpreadingActivationComponent(BaseComponent):
             item for item in self.layer_1_pool.values() if item.hits > 1
         ]
         recurring_candidates.sort(
-            key=lambda item: (item.priority, item.last_similarity),
+            key=lambda item: (self.effective_priority(item), item.last_similarity),
             reverse=True,
         )
         group_a = recurring_candidates[:group_a_cap]
@@ -324,7 +357,7 @@ class SpreadingActivationComponent(BaseComponent):
             item for item in self.layer_1_pool.values() if item.id not in selected_ids
         ]
         remaining_candidates.sort(
-            key=lambda item: (item.last_similarity, item.priority),
+            key=lambda item: (item.last_similarity, self.effective_priority(item)),
             reverse=True,
         )
         group_b = remaining_candidates[:remaining_slots]
@@ -343,6 +376,7 @@ class SpreadingActivationComponent(BaseComponent):
             if pool_item is not None:
                 pool_item.hits = 1
                 pool_item.age = 0
+                pool_item.promotion_count += 1
 
     def _format_promoted_candidates(
         self, promoted_items: List[Layer1Item], recurring_ids: Set[str]
@@ -352,7 +386,7 @@ class SpreadingActivationComponent(BaseComponent):
         for idx, item in enumerate(promoted_items, start=1):
             timestamp = item.metadata.get("timestamp", "Unknown Time")
             sim_str = f"{item.last_similarity:.3f}"
-            prio_str = f"{item.priority:.3f}"
+            prio_str = f"{self.effective_priority(item):.3f}"
             if item.id in recurring_ids:
                 tag = (
                     f"[Recurring Cross-Turn Connection | hits={item.hits}, "

@@ -126,7 +126,7 @@ class AgentCore:
             base_url=api_url,
             api_key=api_key,
             default_headers=default_headers,
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
         return client, infer_exec_location(api_url)
 

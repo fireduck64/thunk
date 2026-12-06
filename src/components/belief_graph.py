@@ -1232,7 +1232,7 @@ class BeliefArchivist:
                 base_url=self.api_url,
                 api_key=self.api_key or "ollama",
                 default_headers=self.extra_headers,
-                timeout=httpx.Timeout(None),
+                timeout=None,
             )
             self.exec_location = infer_exec_location(self.api_url)
 

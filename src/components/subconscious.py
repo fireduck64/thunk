@@ -35,7 +35,7 @@ class SubconsciousRecallComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-subconscious",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None)
+            timeout=None
         )
         self.internal_memory_components = []
 

@@ -185,7 +185,7 @@ class ExecutiveAssistantComponent(BaseComponent):
                 "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-executive_assistant",
                 "X-Cache-Scope": "stateless",
             },
-            timeout=httpx.Timeout(None),
+            timeout=None,
         )
 
         self.notes_comp: Optional[StructuredNotesComponent] = notes_comp
