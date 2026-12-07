@@ -44,6 +44,19 @@ services:
     # Optional: if you don't want it backed up, you can ensure it restarts cleanly
     restart: unless-stopped
 
+  agent-web:
+    image: nginx:alpine
+    container_name: agent-web
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+    volumes:
+      - ./web:/etc/nginx/conf.d:ro
+      - ./data/thunk/workspace/www:/srv/www/thunk:ro
+      - ./data/wisp/workspace/www:/srv/www/wisp:ro
+    networks:
+      - default
+
   thunk-workspace:
     build:
       context: .

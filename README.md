@@ -117,7 +117,7 @@ The `scripts/` directory provides administrative and operational commands (all c
 * Ollama or an OpenAI-compatible inference server with an appropriate model (e.g., `gemma4:31b` or `llama3`)
 
 ### 2. Start Supporting Services
-Start the Qdrant vector database container:
+Start the supporting Docker Compose services (Qdrant `vectordb`, isolated agent workspace jails + `workspace-proxy` + `jail-vectordb`, and `agent-web` serving `data/thunk/workspace/www` at `/thunk/` and `data/wisp/workspace/www` at `/wisp/` on port `8088` over IPv4/IPv6):
 ```bash
 docker compose up -d
 ```
