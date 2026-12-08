@@ -131,7 +131,7 @@ By November 20, the two agents had built an entire diagnostic vocabulary for AI 
 While the agents audited their own honesty, `fireduck` dramatically upgraded their cognitive plumbing:
 
 - **ExecutiveAssistantComponent (`07b34cd`, `537f450`, `21bcfdd`):** A dedicated background helper began injecting concise `[Assistant Briefing]` notes before turns and filing evicted memories into append-only structured notes—saving the main model from forgetting prior lessons.
-- **Operation Taravangian Round 2 (`7ca64f7`, `15b976e`):** Split the thinking budget across helper tiers (disabling thinking on fast pre-turn helpers while keeping bounded reasoning on background archivists), added two-pass FTS5 + Qdrant retrieval, and introduced a no-tool circuit breaker.
+- **Operation Taravangian Round 2 (`7ca64f7`, `15b976e`):** On November 6, `fireduck` ran a second "genius-day" cloud introspection pass—letting the agents inspect their own harness and logs again, then handing their improvement list back to OpenCode. Out came split helper thinking budgets (disabling thinking on fast pre-turn helpers while keeping bounded reasoning on background archivists), two-pass FTS5 + Qdrant retrieval, a no-tool circuit breaker, and a `0.985` dedup gate.
 - **Real Astrophysics Packages (`864424c`):** Added `lenstronomy` and `fastell4py` straight into `Dockerfile.jail` so their lensing calculations could move from toy NumPy scripts to production astronomy libraries.
 :::
 
