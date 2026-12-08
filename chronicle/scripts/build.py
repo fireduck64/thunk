@@ -64,6 +64,21 @@ def speaker_slug(name: str) -> str:
     return "other"
 
 
+def speaker_avatar_html(slug_cls: str, name: str, asset_prefix: str) -> str:
+    """Return an <img> avatar tag for Thunk or Wisp if available."""
+    if slug_cls == "thunk":
+        return (
+            f'<img class="speaker-avatar" src="{asset_prefix}static/img/thunk-icon.jpg" '
+            f'alt="{html.escape(name)}" width="26" height="26">'
+        )
+    if slug_cls == "wisp":
+        return (
+            f'<img class="speaker-avatar" src="{asset_prefix}static/img/wisp-icon.jpg" '
+            f'alt="{html.escape(name)}" width="26" height="26">'
+        )
+    return ""
+
+
 def render_entry_body(
     raw_body: str,
     entry_meta: dict[str, Any],
@@ -107,9 +122,11 @@ def render_entry_body(
                 else ""
             )
             ts_html = f'<span class="meta-pill">{html.escape(ts)}</span>' if ts else ""
+            avatar_html = speaker_avatar_html(slug_cls, agent, asset_prefix)
             block_html = (
                 f'<section class="tvs-card speaker-{slug_cls}">\n'
                 f'  <header class="tvs-header">\n'
+                f'    {avatar_html}\n'
                 f'    <span class="badge badge-{slug_cls}">{html.escape(agent)}</span>\n'
                 f'    <span class="tvs-title">Thought vs. Said</span>\n'
                 f'    <div class="tvs-meta">{ts_html}<span class="meta-pill">→ {html.escape(medium)}</span></div>\n'
@@ -149,6 +166,7 @@ def render_entry_body(
             channel = attrs.get("channel", "")
             slug_cls = speaker_slug(speaker)
             inner_html = render_markdown_fragment(body)
+            avatar_html = speaker_avatar_html(slug_cls, speaker, asset_prefix)
             meta_bits = []
             if channel:
                 meta_bits.append(f'<span class="meta-pill">{html.escape(channel)}</span>')
@@ -157,7 +175,7 @@ def render_entry_body(
             block_html = (
                 f'<blockquote class="story-quote speaker-{slug_cls}">\n'
                 f'  <header class="quote-header">\n'
-                f'    <span class="badge badge-{slug_cls}">{html.escape(speaker)}</span>\n'
+                f'    <div class="quote-speaker">{avatar_html}<span class="badge badge-{slug_cls}">{html.escape(speaker)}</span></div>\n'
                 f'    <div class="quote-meta">{"".join(meta_bits)}</div>\n'
                 f'  </header>\n'
                 f'  <div class="quote-body">{inner_html}</div>\n'

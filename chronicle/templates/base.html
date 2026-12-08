@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ page_title }}</title>
+  <link rel="icon" type="image/png" href="{{ root_prefix }}static/img/favicon.png">
   <link rel="stylesheet" href="{{ root_prefix }}static/style.css">
   <script>
     (function () {
@@ -20,7 +21,10 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="site-brand" href="{{ root_prefix }}index.html">
-        <span class="brand-mark">◈</span>
+        <span class="brand-avatars" aria-hidden="true">
+          <img src="{{ root_prefix }}static/img/thunk-icon.jpg" alt="" width="24" height="24">
+          <img src="{{ root_prefix }}static/img/wisp-icon.jpg" alt="" width="24" height="24">
+        </span>
         <span class="brand-name">Thunk &amp; Wisp</span>
         <span class="brand-sub">Chronicle</span>
       </a>

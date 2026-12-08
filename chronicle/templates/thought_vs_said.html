@@ -19,6 +19,11 @@
     </div>
     <section class="tvs-card speaker-{{ item.speaker_class }}">
       <header class="tvs-header">
+        {% if item.speaker_class == 'thunk' %}
+        <img class="speaker-avatar" src="{{ root_prefix }}static/img/thunk-icon.jpg" alt="{{ item.agent }}" width="26" height="26">
+        {% elif item.speaker_class == 'wisp' %}
+        <img class="speaker-avatar" src="{{ root_prefix }}static/img/wisp-icon.jpg" alt="{{ item.agent }}" width="26" height="26">
+        {% endif %}
         <span class="badge badge-{{ item.speaker_class }}">{{ item.agent }}</span>
         <span class="tvs-title">Thought vs. Said</span>
         <div class="tvs-meta">

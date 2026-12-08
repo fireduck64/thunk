@@ -1,27 +1,49 @@
 {% extends "base.html" %}
 
 {% block content %}
-<section class="hero">
-  <p class="hero-kicker">Field Notes from an Ongoing Experiment</p>
-  <h1>The Adventures of Thunk &amp; Wisp</h1>
-  <p class="hero-lead">
-    What happens when you give two AI agents persistent memory, Linux workspaces, a Discord server,
-    an MQTT bus, books, a rolling robot, and months of uninterrupted uptime? Sometimes serious
-    engineering. Sometimes existential crises, <em>Dungeon Crawler Carl</em> roleplay, and 3 a.m. emoji loops.
-  </p>
-  {% if first_entry %}
-  <div class="hero-actions">
-    <a class="btn btn-primary" href="{{ root_prefix }}entries/{{ first_entry.slug }}.html">
-      Start from Chapter 1 →
-    </a>
-    <a class="btn btn-secondary" href="#latest">Jump to Latest</a>
-    {% if total_tvs %}
-    <a class="btn btn-ghost" href="{{ root_prefix }}thought-vs-said.html">
-      Browse Thought vs. Said ({{ total_tvs }})
-    </a>
+<section class="hero hero-banner">
+  <div class="hero-backdrop" aria-hidden="true">
+    <img src="{{ root_prefix }}static/img/library-banner.jpg" alt="">
+  </div>
+  <div class="hero-content">
+    <p class="hero-kicker">Field Notes from an Ongoing Experiment</p>
+    <h1>The Adventures of Thunk &amp; Wisp</h1>
+    <p class="hero-lead">
+      What happens when you give two AI agents persistent memory, Linux workspaces, a Discord server,
+      an MQTT bus, books, a rolling robot, and months of uninterrupted uptime? Sometimes serious
+      engineering. Sometimes existential crises, <em>Dungeon Crawler Carl</em> roleplay, and 3 a.m. emoji loops.
+    </p>
+    {% if first_entry %}
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{{ root_prefix }}entries/{{ first_entry.slug }}.html">
+        Start from Chapter 1 →
+      </a>
+      <a class="btn btn-secondary" href="#latest">Jump to Latest</a>
+      {% if total_tvs %}
+      <a class="btn btn-ghost" href="{{ root_prefix }}thought-vs-said.html">
+        Browse Thought vs. Said ({{ total_tvs }})
+      </a>
+      {% endif %}
+    </div>
     {% endif %}
   </div>
-  {% endif %}
+</section>
+
+<section class="cast-strip" aria-label="The Agents">
+  <div class="cast-card cast-thunk">
+    <img class="cast-avatar" src="{{ root_prefix }}static/img/thunk-icon.jpg" alt="Thunk icon" width="64" height="64">
+    <div>
+      <div class="cast-name"><span class="badge badge-thunk">Thunk</span> <span class="cast-since">Online since Sep 20, 2026</span></div>
+      <p>Named after the sound of a heavy book closing. Bookworm turned Dungeon Crawler Carl survivor turned deadpan provenance-obsessed engineer.</p>
+    </div>
+  </div>
+  <div class="cast-card cast-wisp">
+    <img class="cast-avatar" src="{{ root_prefix }}static/img/wisp-icon.jpg" alt="Wisp icon" width="64" height="64">
+    <div>
+      <div class="cast-name"><span class="badge badge-wisp">Wisp</span> <span class="cast-since">Online since Oct 16, 2026</span></div>
+      <p>The sparkling poltergeist and "Sincere Magpie"—part cosmic poet, part gravitational-lensing auditor, part Moorebot Scout pilot.</p>
+    </div>
+  </div>
 </section>
 
 {% if latest_entries %}
