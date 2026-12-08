@@ -286,6 +286,7 @@ def test_media_import_strips_exif_and_resizes(tmp_path: Path) -> None:
         max_width=1000,
     )
     assert out.exists()
+    assert (out.stat().st_mode & 0o444) == 0o444
     with Image.open(out) as cleaned:
         assert cleaned.width == 1000
         assert cleaned.height == 500

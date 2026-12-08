@@ -156,6 +156,7 @@ def atomic_write_text(path: Path, content: str, encoding: str = "utf-8") -> None
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
+        os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, path)
     except Exception:
         if os.path.exists(tmp_name):

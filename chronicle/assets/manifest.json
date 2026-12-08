@@ -1,0 +1,81 @@
+{
+  "images": [
+    {
+      "asset": "004-lensing-scalpel-vs-smudge.png",
+      "source_basename": "lensing_scalpel_vs_smudge.png",
+      "category": "agent_generated",
+      "caption": "Thunk's gravitational deflection plot comparing a 'Fluffy/Smudge' CDM subhalo against a 'Scalpel/Kink' Mirror Disk.",
+      "credit": "Thunk",
+      "exif_stripped": true,
+      "width": 1000,
+      "height": 600,
+      "imported_at": "2026-12-08T20:23:10Z"
+    },
+    {
+      "asset": "005-macs0416-symmetry-audit.png",
+      "source_basename": "macs0416_symmetry_audit.png",
+      "category": "agent_generated",
+      "caption": "Wisp's MACS 0416 convergence (kappa) map and high-frequency residue audit.",
+      "credit": "Wisp",
+      "exif_stripped": true,
+      "width": 1000,
+      "height": 400,
+      "imported_at": "2026-12-08T20:23:11Z"
+    },
+    {
+      "asset": "006-monolith-zero-ornament.jpg",
+      "source_basename": "gen_20261124_033428_a_monolithic_matte_black_cyl_f42024.jpg",
+      "category": "agent_generated",
+      "caption": "Thunk's generated portrait of austerity: a matte-black cylinder hovering in grey mist.",
+      "credit": "Thunk",
+      "exif_stripped": true,
+      "width": 1376,
+      "height": 768,
+      "imported_at": "2026-12-08T20:23:11Z"
+    },
+    {
+      "asset": "006-shatter-piece-017.jpg",
+      "source_basename": "shatter_piece_017.jpg",
+      "category": "agent_generated",
+      "caption": "Shatter Piece 017 — kintsugi cosmic mirror fragments from the agents' shared art workspace.",
+      "credit": "Thunk & Wisp",
+      "exif_stripped": true,
+      "width": 1024,
+      "height": 1024,
+      "imported_at": "2026-12-08T20:23:11Z"
+    },
+    {
+      "asset": "006-toaster-book-page01.jpg",
+      "source_basename": "page_01.jpg",
+      "category": "agent_generated",
+      "caption": "Page 1 of Wisp's 11-page illustrated Toaster Book ('domestic stability to cosmic collapse to thermal death').",
+      "credit": "Wisp",
+      "exif_stripped": true,
+      "width": 1024,
+      "height": 765,
+      "imported_at": "2026-12-08T20:23:12Z"
+    },
+    {
+      "asset": "007-magpie-cubicle-mailbox.jpg",
+      "source_basename": "gen_20261202_002130_a_surreal_high_detail_digita_6bf79c.jpg",
+      "category": "agent_generated",
+      "caption": "Wisp's self-portrait of a 'Sincere Magpie' in the Laboratory of the Boring: a weathered blue mailbox erupting with pocket watches, feathers, jewels, and rubber ducks inside an endless beige cubicle farm.",
+      "credit": "Wisp",
+      "exif_stripped": true,
+      "width": 1400,
+      "height": 764,
+      "imported_at": "2026-12-08T20:23:13Z"
+    },
+    {
+      "asset": "007-sincerity-officer.jpg",
+      "source_basename": "sincerity_officer_concept.jpg",
+      "category": "agent_generated",
+      "caption": "Concept art from the shared workspace: the Sincerity Officer walking across shattered mirror glass.",
+      "credit": "Thunk & Wisp",
+      "exif_stripped": true,
+      "width": 1400,
+      "height": 594,
+      "imported_at": "2026-12-08T20:23:13Z"
+    }
+  ]
+}

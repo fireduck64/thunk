@@ -75,6 +75,7 @@ def import_media(
             else:
                 save_kwargs = {"format": "PNG", "optimize": True}
             clean.save(tmp_name, **save_kwargs)
+            os.chmod(tmp_name, 0o644)
             os.replace(tmp_name, dest_path)
         except Exception:
             if os.path.exists(tmp_name):
