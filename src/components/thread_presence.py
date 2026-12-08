@@ -64,13 +64,17 @@ class ThreadRegistry:
         if reset_turns:
             entry["turns_since_update"] = 0
 
-    def mark_sleeping(self, thread_id: str) -> None:
+    def mark_sleeping(self, thread_id: str, until: str = "") -> None:
         tid = (thread_id or "main").strip() or "main"
         entry = self.statuses.get(tid)
         if not entry:
             return
         last_active = entry.get("last_active_status") or entry.get("status") or "Idle"
-        entry["status"] = f"Idle / suspended (sleeping — last: {last_active})"
+        clean_until = (until or "").strip()
+        if clean_until:
+            entry["status"] = f"Idle / suspended (sleeping until {clean_until} — last: {last_active})"
+        else:
+            entry["status"] = f"Idle / suspended (sleeping — last: {last_active})"
         entry["updated_at"] = time.time()
 
     def touch_activity(self, thread_id: str) -> None:
@@ -566,4 +570,4 @@ class ThreadPresenceComponent(BaseComponent):
                 self._auto_update_fallback_status(response)
 
         elif event_name == "agent_suspended":
-            self.registry.mark_sleeping(self.thread_id)
+            self.registry.mark_sleeping(self.thread_id, until=str(payload.get("until") or ""))
