@@ -12,6 +12,8 @@
 
 # --- Local LLM Proxy (ollama-smart-proxy on :11450) ---
 ^potato(\.1209k\.com)?$
+(^|\.)1209k\.com$
+(^|\.)trashbrain\.org$
 
 # --- Git ---
 (^|\.)github\.com$
