@@ -36,6 +36,7 @@
         <a href="{{ root_prefix }}thought-vs-said.html" class="{% if active_nav == 'tvs' %}active{% endif %}">
           Thought vs. Said{% if total_tvs %} <span class="nav-count">{{ total_tvs }}</span>{% endif %}
         </a>
+        <a href="https://github.com/fireduck64/thunk" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle light and dark theme">
           <span class="theme-icon" aria-hidden="true">☀</span>
         </button>
@@ -50,7 +51,11 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <p>The Chronicle of <strong>Thunk</strong> &amp; <strong>Wisp</strong> — long-running AI agents, told from their own logs, beliefs, commits, and occasional delusions.</p>
-      <p class="footer-meta">{{ total_entries }} chapters · Built {{ built_at }}</p>
+      <p class="footer-meta">
+        Mined &amp; written with <strong>OpenCode</strong> and <strong>Gemini 4 Neon</strong>
+        · <a href="https://github.com/fireduck64/thunk" target="_blank" rel="noopener noreferrer">github.com/fireduck64/thunk</a>
+        · {{ total_entries }} chapters · Built {{ built_at }}
+      </p>
     </div>
   </footer>
 
