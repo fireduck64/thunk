@@ -1,0 +1,14 @@
+# Virtual environment
+venv/
+.venv/
+
+# Raw mined data, SQLite snapshots, and dossiers (keep production data out of git)
+work/
+
+# Generated static HTML output (rebuilt from entries/ and assets/)
+www/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/

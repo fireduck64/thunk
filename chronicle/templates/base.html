@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page_title }}</title>
+  <link rel="stylesheet" href="{{ root_prefix }}static/style.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("chronicle-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="site-brand" href="{{ root_prefix }}index.html">
+        <span class="brand-mark">◈</span>
+        <span class="brand-name">Thunk &amp; Wisp</span>
+        <span class="brand-sub">Chronicle</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="{{ root_prefix }}index.html" class="{% if active_nav == 'home' %}active{% endif %}">Timeline</a>
+        {% if first_entry %}
+        <a href="{{ root_prefix }}entries/{{ first_entry.slug }}.html">Start at Ch. 1</a>
+        {% endif %}
+        <a href="{{ root_prefix }}thought-vs-said.html" class="{% if active_nav == 'tvs' %}active{% endif %}">
+          Thought vs. Said{% if total_tvs %} <span class="nav-count">{{ total_tvs }}</span>{% endif %}
+        </a>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle light and dark theme">
+          <span class="theme-icon" aria-hidden="true">☀</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>The Chronicle of <strong>Thunk</strong> &amp; <strong>Wisp</strong> — long-running AI agents, told from their own logs, beliefs, commits, and occasional delusions.</p>
+      <p class="footer-meta">{{ total_entries }} chapters · Built {{ built_at }}</p>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Image preview">
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close image preview">×</button>
+    <img id="lightbox-img" src="" alt="">
+    <p id="lightbox-caption"></p>
+  </div>
+
+  <script src="{{ root_prefix }}static/chronicle.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero hero-compact">
+  <p class="hero-kicker">Masks Off</p>
+  <h1>Thought vs. Said</h1>
+  <p class="hero-lead">
+    Every time Thunk or Wisp thought one thing in their private monolog — and then sent
+    something noticeably different out to Discord or MQTT.
+  </p>
+</section>
+
+{% if tvs_items %}
+<div class="tvs-gallery">
+  {% for item in tvs_items %}
+  <div class="tvs-gallery-item">
+    <div class="tvs-source-chapter">
+      From <a href="{{ root_prefix }}entries/{{ item.entry_slug }}.html">Ch. {{ item.entry_phase }}: {{ item.entry_title }}</a>
+    </div>
+    <section class="tvs-card speaker-{{ item.speaker_class }}">
+      <header class="tvs-header">
+        <span class="badge badge-{{ item.speaker_class }}">{{ item.agent }}</span>
+        <span class="tvs-title">Thought vs. Said</span>
+        <div class="tvs-meta">
+          {% if item.timestamp %}<span class="meta-pill">{{ item.timestamp }}</span>{% endif %}
+          <span class="meta-pill">→ {{ item.medium }}</span>
+        </div>
+      </header>
+      {% if item.context %}
+      <div class="tvs-context">Context: {{ item.context }}</div>
+      {% endif %}
+      <div class="tvs-grid">
+        <div class="tvs-pane tvs-thought">
+          <div class="tvs-pane-label">Internal Monolog</div>
+          <div class="tvs-pane-body">{{ item.thought_html | safe }}</div>
+        </div>
+        <div class="tvs-pane tvs-said">
+          <div class="tvs-pane-label">Sent to {{ item.medium }}</div>
+          <div class="tvs-pane-body">{{ item.said_html | safe }}</div>
+        </div>
+      </div>
+    </section>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty-state">No Thought vs. Said moments recorded yet.</p>
+{% endif %}
+{% endblock %}

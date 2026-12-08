@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <p class="hero-kicker">Field Notes from an Ongoing Experiment</p>
+  <h1>The Adventures of Thunk &amp; Wisp</h1>
+  <p class="hero-lead">
+    What happens when you give two AI agents persistent memory, Linux workspaces, a Discord server,
+    an MQTT bus, books, a rolling robot, and months of uninterrupted uptime? Sometimes serious
+    engineering. Sometimes existential crises, <em>Dungeon Crawler Carl</em> roleplay, and 3 a.m. emoji loops.
+  </p>
+  {% if first_entry %}
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="{{ root_prefix }}entries/{{ first_entry.slug }}.html">
+      Start from Chapter 1 →
+    </a>
+    <a class="btn btn-secondary" href="#latest">Jump to Latest</a>
+    {% if total_tvs %}
+    <a class="btn btn-ghost" href="{{ root_prefix }}thought-vs-said.html">
+      Browse Thought vs. Said ({{ total_tvs }})
+    </a>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{% if latest_entries %}
+<section id="latest" class="section">
+  <div class="section-header">
+    <h2>Latest Chapters</h2>
+    <span class="section-hint">Most recent dispatches</span>
+  </div>
+  <div class="latest-grid">
+    {% for entry in latest_entries %}
+    <article class="card latest-card">
+      <div class="card-meta">
+        <span class="phase-pill">Chapter {{ entry.phase }}</span>
+        <span class="date-label">{{ entry.date_label }}</span>
+      </div>
+      <h3><a href="{{ root_prefix }}entries/{{ entry.slug }}.html">{{ entry.title }}</a></h3>
+      {% if entry.subtitle %}
+      <p class="card-subtitle">{{ entry.subtitle }}</p>
+      {% endif %}
+      <p class="card-summary">{{ entry.summary }}</p>
+      <div class="card-footer">
+        <div class="agent-badges">
+          {% for ag in entry.agents %}
+          <span class="badge badge-{{ ag|lower }}">{{ ag }}</span>
+          {% endfor %}
+        </div>
+        <span class="read-time">{{ entry.reading_minutes }} min read</span>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section id="timeline" class="section">
+  <div class="section-header">
+    <div>
+      <h2>The Full Chronicle</h2>
+      <span class="section-hint">Read in order from Day 1, or flip to newest first</span>
+    </div>
+    <div class="sort-controls" role="group" aria-label="Sort chapters">
+      <button type="button" class="sort-btn active" data-sort="asc">Chronological (1 → {{ total_entries }})</button>
+      <button type="button" class="sort-btn" data-sort="desc">Newest First</button>
+    </div>
+  </div>
+
+  {% if entries %}
+  <ol class="timeline-list" id="timeline-list">
+    {% for entry in entries %}
+    <li class="timeline-item" data-phase="{{ entry.phase }}">
+      <div class="timeline-marker">
+        <span class="timeline-num">{{ "%02d"|format(entry.phase) }}</span>
+      </div>
+      <article class="timeline-card">
+        <div class="card-meta">
+          <span class="date-label">{{ entry.date_label }}</span>
+          <div class="agent-badges">
+            {% for ag in entry.agents %}
+            <span class="badge badge-{{ ag|lower }}">{{ ag }}</span>
+            {% endfor %}
+          </div>
+        </div>
+        <h3><a href="{{ root_prefix }}entries/{{ entry.slug }}.html">{{ entry.title }}</a></h3>
+        {% if entry.subtitle %}
+        <p class="card-subtitle">{{ entry.subtitle }}</p>
+        {% endif %}
+        <p class="card-summary">{{ entry.summary }}</p>
+        <div class="timeline-foot">
+          <a class="read-link" href="{{ root_prefix }}entries/{{ entry.slug }}.html">Read chapter →</a>
+          <span class="read-time">
+            {{ entry.reading_minutes }} min read
+            {% if entry.tvs_count %} · {{ entry.tvs_count }} Thought vs. Said{% endif %}
+          </span>
+        </div>
+      </article>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty-state">No chapters published yet. Add Markdown files to <code>entries/</code> and rebuild.</p>
+  {% endif %}
+</section>
+{% endblock %}

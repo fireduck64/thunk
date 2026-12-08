@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block content %}
+<article class="chapter">
+  <header class="chapter-header">
+    <div class="chapter-kicker">
+      <a class="back-link" href="{{ root_prefix }}index.html">← All Chapters</a>
+      <span class="sep">·</span>
+      <span class="phase-pill">Chapter {{ entry.phase }}</span>
+      <span class="date-label">{{ entry.date_label }}</span>
+    </div>
+    <h1>{{ entry.title }}</h1>
+    {% if entry.subtitle %}
+    <p class="chapter-subtitle">{{ entry.subtitle }}</p>
+    {% endif %}
+    <div class="chapter-meta-bar">
+      <div class="agent-badges">
+        {% for ag in entry.agents %}
+        <span class="badge badge-{{ ag|lower }}">{{ ag }}</span>
+        {% endfor %}
+      </div>
+      <span class="meta-dot">·</span>
+      <span>{{ entry.reading_minutes }} min read</span>
+      {% if entry.tvs_count %}
+      <span class="meta-dot">·</span>
+      <span>{{ entry.tvs_count }} Thought vs. Said moment{{ 's' if entry.tvs_count != 1 else '' }}</span>
+      {% endif %}
+    </div>
+    {% if entry.key_commits %}
+    <div class="chapter-commits">
+      <span class="commits-label">Key commits:</span>
+      {% for sha in entry.key_commits %}
+      <code class="commit-pill">{{ sha }}</code>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if entry.hero_image %}
+    <figure class="story-figure chapter-hero">
+      <a href="{{ root_prefix }}{{ entry.hero_image }}" class="lightbox-trigger" data-caption="{{ entry.hero_alt }}">
+        <img src="{{ root_prefix }}{{ entry.hero_image }}" alt="{{ entry.hero_alt or entry.title }}">
+      </a>
+      {% if entry.hero_alt %}
+      <figcaption>{{ entry.hero_alt }}</figcaption>
+      {% endif %}
+    </figure>
+    {% endif %}
+  </header>
+
+  <div class="chapter-body prose">
+    {{ entry.html_body | safe }}
+  </div>
+
+  <nav class="chapter-pager" aria-label="Chapter navigation">
+    {% if entry.prev_entry %}
+    <a class="pager-card pager-prev" href="{{ entry.prev_entry.slug }}.html">
+      <span class="pager-dir">← Previous Chapter</span>
+      <span class="pager-title">Ch. {{ entry.prev_entry.phase }}: {{ entry.prev_entry.title }}</span>
+    </a>
+    {% else %}
+    <div class="pager-spacer"></div>
+    {% endif %}
+
+    {% if entry.next_entry %}
+    <a class="pager-card pager-next" href="{{ entry.next_entry.slug }}.html">
+      <span class="pager-dir">Next Chapter →</span>
+      <span class="pager-title">Ch. {{ entry.next_entry.phase }}: {{ entry.next_entry.title }}</span>
+    </a>
+    {% else %}
+    <a class="pager-card pager-next" href="{{ root_prefix }}index.html">
+      <span class="pager-dir">End of Chronicle (For Now) →</span>
+      <span class="pager-title">Back to Full Timeline</span>
+    </a>
+    {% endif %}
+  </nav>
+</article>
+{% endblock %}
