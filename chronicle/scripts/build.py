@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import os
 import re
 import shlex
@@ -305,6 +306,33 @@ def verify_relative_links(site_root: Path) -> list[str]:
     return broken
 
 
+def load_toaster_book(book_dir: Path) -> list[dict[str, Any]]:
+    """Load toaster_book_manifest.json and match each page to its image file."""
+    manifest_path = book_dir / "toaster_book_manifest.json"
+    if not manifest_path.exists():
+        return []
+    raw_pages = json.loads(manifest_path.read_text(encoding="utf-8"))
+    pages: list[dict[str, Any]] = []
+    for item in sorted(raw_pages, key=lambda x: int(x.get("page", 0))):
+        num = int(item["page"])
+        img_name = f"page_{num:02d}.jpg"
+        if not (book_dir / img_name).exists():
+            continue
+        entropy = float(item.get("entropy", 0.0))
+        pages.append(
+            {
+                "page": num,
+                "page_label": f"{num:02d}",
+                "image": f"toaster_book/{img_name}",
+                "text": str(item.get("text", "")),
+                "visual_prompt": str(item.get("visual_prompt", "")),
+                "entropy": entropy,
+                "entropy_pct": int(round(max(0.0, min(1.0, entropy)) * 100)),
+            }
+        )
+    return pages
+
+
 def build_site(paths: ChroniclePaths) -> dict[str, Any]:
     """Compile entries/ + assets/ + templates/ + static/ into www/ atomically."""
     paths.entries_dir.mkdir(parents=True, exist_ok=True)
@@ -322,6 +350,8 @@ def build_site(paths: ChroniclePaths) -> dict[str, Any]:
     all_tvs: list[dict[str, Any]] = []
     for e in entries:
         all_tvs.extend(e["tvs_items"])
+
+    toaster_pages = load_toaster_book(paths.toaster_book_dir)
 
     env = Environment(
         loader=FileSystemLoader(str(paths.templates_dir)),
@@ -347,11 +377,23 @@ def build_site(paths: ChroniclePaths) -> dict[str, Any]:
                 if item.is_file() and item.name != "manifest.json" and not item.name.startswith("."):
                     shutil.copy2(item, dst_assets / item.name)
 
+        # Copy Toaster Book pages if present
+        if toaster_pages:
+            dst_book = staging / "toaster_book"
+            dst_book.mkdir(parents=True, exist_ok=True)
+            for pg in toaster_pages:
+                src_img = paths.chronicle_dir / pg["image"]
+                dst_img = staging / pg["image"]
+                shutil.copy2(src_img, dst_img)
+                os.chmod(dst_img, 0o644)
+
         built_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         common_ctx = {
             "built_at": built_at,
             "total_entries": len(entries),
             "total_tvs": len(all_tvs),
+            "has_toaster_book": bool(toaster_pages),
+            "toaster_page_count": len(toaster_pages),
             "first_entry": entries[0] if entries else None,
             "latest_entries": list(reversed(entries))[:3],
         }
@@ -382,6 +424,20 @@ def build_site(paths: ChroniclePaths) -> dict[str, Any]:
             encoding="utf-8",
         )
 
+        # Render toaster-book.html when toaster_book/ is present
+        if toaster_pages:
+            book_tmpl = env.get_template("toaster_book.html")
+            (staging / "toaster-book.html").write_text(
+                book_tmpl.render(
+                    **common_ctx,
+                    pages=toaster_pages,
+                    root_prefix="",
+                    page_title="The Toaster Book — The Thunk & Wisp Chronicle",
+                    active_nav="toaster",
+                ),
+                encoding="utf-8",
+            )
+
         # Render individual chapter pages
         entry_tmpl = env.get_template("entry.html")
         for entry in entries:
@@ -409,6 +465,7 @@ def build_site(paths: ChroniclePaths) -> dict[str, Any]:
     return {
         "entries_built": len(entries),
         "tvs_count": len(all_tvs),
+        "toaster_pages": len(toaster_pages),
         "www_dir": str(paths.www_dir),
     }
 

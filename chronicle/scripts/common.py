@@ -143,6 +143,10 @@ class ChroniclePaths:
         return self.chronicle_dir / "www"
 
     @property
+    def toaster_book_dir(self) -> Path:
+        return self.chronicle_dir / "toaster_book"
+
+    @property
     def watermark_path(self) -> Path:
         return self.state_dir / "watermark.json"
 

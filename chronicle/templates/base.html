@@ -36,6 +36,11 @@
         <a href="{{ root_prefix }}thought-vs-said.html" class="{% if active_nav == 'tvs' %}active{% endif %}">
           Thought vs. Said{% if total_tvs %} <span class="nav-count">{{ total_tvs }}</span>{% endif %}
         </a>
+        {% if has_toaster_book %}
+        <a href="{{ root_prefix }}toaster-book.html" class="{% if active_nav == 'toaster' %}active{% endif %}">
+          Toaster Book
+        </a>
+        {% endif %}
         <a href="https://github.com/fireduck64/thunk" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle light and dark theme">
           <span class="theme-icon" aria-hidden="true">☀</span>

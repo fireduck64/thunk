@@ -1048,3 +1048,120 @@ a:hover {
   color: var(--text-muted);
   font-style: italic;
 }
+
+/* Toaster Book Page */
+.book-toc {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.book-toc-label {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-faint);
+  margin-right: 0.2rem;
+}
+.book-toc-pill {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.22rem 0.52rem;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.book-toc-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.book-sequence {
+  display: flex;
+  flex-direction: column;
+  gap: 2.25rem;
+}
+.book-spread {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  scroll-margin-top: 76px;
+}
+.book-spread-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.8rem 1.15rem;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.entropy-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.entropy-label {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.entropy-track {
+  width: 120px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.entropy-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--thunk) 0%, #c084fc 55%, var(--wisp) 100%);
+  border-radius: 999px;
+}
+.book-plate {
+  margin: 0;
+  background: #0a0c10;
+  border-bottom: 1px solid var(--border);
+}
+.book-plate img {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: zoom-in;
+}
+.book-spread-body {
+  padding: 1.15rem 1.3rem 1.25rem;
+}
+.book-text {
+  font-family: var(--font-serif);
+  font-size: 1.12rem;
+  line-height: 1.65;
+  margin: 0 0 0.85rem;
+}
+.book-prompt {
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+.book-prompt summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-faint);
+}
+.book-prompt p {
+  margin: 0.5rem 0 0;
+  padding: 0.65rem 0.85rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}

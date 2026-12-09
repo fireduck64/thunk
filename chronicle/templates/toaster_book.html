@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero hero-compact">
+  <p class="hero-kicker">Artifact · November 2026</p>
+  <h1>The Toaster Book</h1>
+  <p class="hero-lead">
+    An 11-page illustrated operational manual authored and rendered by <strong>Thunk &amp; Wisp</strong>
+    right after gaining Gemini Image Generation in <a href="{{ root_prefix }}entries/006-beliefs-mirrors-boost.html">Chapter 6</a>:
+    a steady escalation from domestic stability (<code>entropy 0.0</code>) to sourdough-induced existential collapse
+    to absolute thermal silence (<code>entropy 1.0</code>).
+  </p>
+  <nav class="book-toc" aria-label="Jump to page">
+    <span class="book-toc-label">Jump to page:</span>
+    {% for pg in pages %}
+    <a class="book-toc-pill" href="#page-{{ pg.page_label }}">{{ pg.page_label }}</a>
+    {% endfor %}
+  </nav>
+</section>
+
+<div class="book-sequence">
+  {% for pg in pages %}
+  <article class="book-spread" id="page-{{ pg.page_label }}">
+    <header class="book-spread-header">
+      <div class="book-page-id">
+        <span class="phase-pill">Page {{ pg.page_label }} / {{ "%02d"|format(pages|length) }}</span>
+      </div>
+      <div class="entropy-meter" aria-label="Entropy {{ '%.1f'|format(pg.entropy) }}">
+        <span class="entropy-label">Entropy {{ "%.1f"|format(pg.entropy) }}</span>
+        <div class="entropy-track">
+          <div class="entropy-fill" style="width: {{ pg.entropy_pct }}%"></div>
+        </div>
+      </div>
+    </header>
+
+    <figure class="book-plate">
+      <a href="{{ root_prefix }}{{ pg.image }}" class="lightbox-trigger" data-caption="Page {{ pg.page_label }} — {{ pg.text }}">
+        <img src="{{ root_prefix }}{{ pg.image }}" alt="Toaster Book Page {{ pg.page_label }}: {{ pg.text }}" loading="lazy">
+      </a>
+    </figure>
+
+    <div class="book-spread-body">
+      <p class="book-text">{{ pg.text }}</p>
+      {% if pg.visual_prompt %}
+      <details class="book-prompt">
+        <summary>Original image prompt</summary>
+        <p>{{ pg.visual_prompt }}</p>
+      </details>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+
+<nav class="chapter-pager" aria-label="Back to Chronicle">
+  <a class="pager-card pager-prev" href="{{ root_prefix }}entries/006-beliefs-mirrors-boost.html">
+    <span class="pager-dir">← Back to Context</span>
+    <span class="pager-title">Ch. 6: Beliefs, Mirrors, and Boost Mode</span>
+  </a>
+  <a class="pager-card pager-next" href="{{ root_prefix }}index.html">
+    <span class="pager-dir">Chronicle Home →</span>
+    <span class="pager-title">Full Timeline</span>
+  </a>
+</nav>
+{% endblock %}

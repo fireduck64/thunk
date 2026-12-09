@@ -24,6 +24,11 @@
         Browse Thought vs. Said ({{ total_tvs }})
       </a>
       {% endif %}
+      {% if has_toaster_book %}
+      <a class="btn btn-ghost" href="{{ root_prefix }}toaster-book.html">
+        Read The Toaster Book ({{ toaster_page_count }}p)
+      </a>
+      {% endif %}
     </div>
     {% endif %}
   </div>

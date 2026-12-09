@@ -382,3 +382,35 @@ summary: "References a missing image."
     (paths.entries_dir / "001-broken.md").write_text(bad_entry, encoding="utf-8")
     with pytest.raises(RuntimeError, match="Broken links"):
         build_mod.build_site(paths)
+
+
+def test_build_site_renders_toaster_book_when_present(tmp_path: Path) -> None:
+    paths = _create_synthetic_env(tmp_path)
+    # Minimal entry so Chapter 6 link in toaster_book.html resolves cleanly
+    (paths.entries_dir / "006-beliefs-mirrors-boost.md").write_text(
+        "---\nphase: 6\nslug: 006-beliefs-mirrors-boost\ntitle: \"Ch 6\"\ndate_start: \"2026-11-21\"\nsummary: \"Test\"\n---\nBody.\n",
+        encoding="utf-8",
+    )
+    book_dir = paths.toaster_book_dir
+    book_dir.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (400, 200), color=(30, 40, 50)).save(book_dir / "page_01.jpg", format="JPEG")
+    Image.new("RGB", (400, 200), color=(50, 40, 30)).save(book_dir / "page_02.jpg", format="JPEG")
+    (book_dir / "toaster_book_manifest.json").write_text(
+        json.dumps(
+            [
+                {"page": 1, "text": "Step 1: Plug in toaster.", "visual_prompt": "Chrome toaster", "entropy": 0.0},
+                {"page": 2, "text": "Step 2: Avoid sourdough.", "visual_prompt": "Guillotine toast", "entropy": 0.1},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    res = build_mod.build_site(paths)
+    assert res["toaster_pages"] == 2
+    assert (paths.www_dir / "toaster-book.html").exists()
+    assert (paths.www_dir / "toaster_book" / "page_01.jpg").exists()
+    assert (paths.www_dir / "toaster_book" / "page_02.jpg").exists()
+    book_html = (paths.www_dir / "toaster-book.html").read_text(encoding="utf-8")
+    assert "Step 2: Avoid sourdough." in book_html
+    assert "Entropy 0.1" in book_html
+    assert build_mod.verify_relative_links(paths.www_dir) == []
