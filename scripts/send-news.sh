@@ -1,11 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-# go into directory where the config.toml lives
+# Run from the repository root where data/*/config.toml live
 cd "$(dirname "$0")/.."
 
-(echo "daily news report"; cat reports/news-daily-thunk.txt | ./scripts/ask-oracle.py -c data/thunk/config.toml ) | ./scripts/send-notification.py -c data/thunk/config.toml
-
-(echo "daily news report"; cat reports/news-daily-wisp.txt | ./scripts/ask-oracle.py -c data/thunk/config.toml --model gemini-4-carbon) | ./scripts/send-notification.py -c data/wisp/config.toml
-
-
+rc=0
+./scripts/send-news.py -c data/thunk/config.toml || rc=$?
+./scripts/send-news.py -c data/wisp/config.toml || rc=$?
+exit "$rc"

@@ -220,6 +220,17 @@ index_base = "process-report"
 # process_name = "agent-Thunk"        # Defaults automatically to "agent-<[agent].name>"
 interval_sec = 300.0                  # Report every 5 minutes (lert alerts after 15 minutes)
 
+[news]
+# Daily Exa Search news digest (./scripts/send-news.py reads topics from note 'prompts/news_topics')
+exa_api_key = "YOUR_EXA_API_KEY_HERE" # Falls back to EXA_API_KEY environment variable if empty
+api_url = "https://api.exa.ai/search"
+search_type = "auto"                  # "auto", "lite", "deep-lite", or "deep"
+category = ""                         # Optional Exa category (e.g. "news"); leave empty for broader web/papers/blogs
+lookback_hours = 48                   # Freshness window mapped to ISO-8601 startPublishedDate (0 = disable)
+results_per_topic = 4                 # Unique results included per topic
+max_topics = 5                        # Max topics queried from 'prompts/news_topics' per run
+max_excerpt_chars = 500               # Max highlight excerpt characters displayed per result
+
 # Optional: Multi-Thread Consciousness Configuration
 # When omitted, Thunk runs a single "main" thread with all enabled components and adapters.
 # Uncomment the sections below to split consciousness into concurrent specialized threads

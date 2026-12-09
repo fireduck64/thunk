@@ -60,10 +60,20 @@ DEFAULT_ASSISTANT_COMPACTION_PROMPT = (
     "4. Output ONLY the finished compacted markdown content (do not wrap in JSON or code fences), and ensure the final bullet ends with a complete sentence."
 )
 
+DEFAULT_NEWS_TOPICS_PROMPT = (
+    "# Daily News Topics\n"
+    "# Edit this note with put_note('prompts/news_topics', ...) to steer your daily Exa news digest.\n"
+    "# Put one topic or descriptive semantic search query per bullet (lines starting with '#' are comments).\n"
+    "- AI & Robotics: Breakthroughs in LLMs, agentic architectures, and physical embodiment\n"
+    "- Physics & Astronomy: New discoveries in cosmology, astrophysics, or fundamental physics\n"
+    "- Frontier Science & Technology: Surprising experimental results, engineering milestones, or unusual discoveries"
+)
+
 DEFAULT_SEED_PROMPTS: Dict[str, str] = {
     "prompts/assistant_briefing": DEFAULT_ASSISTANT_BRIEFING_PROMPT,
     "prompts/assistant_filing": DEFAULT_ASSISTANT_FILING_PROMPT,
     "prompts/assistant_compaction": DEFAULT_ASSISTANT_COMPACTION_PROMPT,
+    "prompts/news_topics": DEFAULT_NEWS_TOPICS_PROMPT,
 }
 
 _LEGACY_SEED_PROMPTS: Dict[str, Set[str]] = {
@@ -87,6 +97,7 @@ class StructuredNotesComponent(BaseComponent):
             self.db_path = db_path
         os.makedirs(os.path.dirname(os.path.abspath(self.db_path)), exist_ok=True)
         self._init_db()
+        self.ensure_seed_prompts()
 
     def _connect_db(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=5.0)
@@ -351,7 +362,8 @@ class StructuredNotesComponent(BaseComponent):
             "Use `list_note_keys` with an optional 'path' argument to navigate folders. "
             "Use `rename_note` to move or rename notes. "
             "(You can also retrieve notes via the `global_search` tool).\n"
-            "A note named 'sticky' is always included in your system prompt if it exists."
+            "A note named 'sticky' is always included in your system prompt if it exists.\n"
+            "Your daily news feed topics live in 'prompts/news_topics'—inspect or edit that note with `get_note` / `put_note` anytime to steer what your daily news digest searches for."
         )
 
         conn = self._connect_db()
