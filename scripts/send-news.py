@@ -16,7 +16,11 @@ except ImportError:
     aiomqtt = None
 
 
-async def _publish_mqtt(config: dict, content: str) -> str:
+async def _publish_mqtt(
+    config: dict,
+    content: str,
+    mqtt_topic_override: str | None = None,
+) -> str:
     if aiomqtt is None:
         raise RuntimeError(
             "aiomqtt not found. Ensure you are running this script within ./venv."
@@ -24,7 +28,8 @@ async def _publish_mqtt(config: dict, content: str) -> str:
     mqtt_cfg = config.get("mqtt", {}) or {}
     host = mqtt_cfg.get("host", "localhost")
     port = int(mqtt_cfg.get("port", 1883))
-    topic = mqtt_cfg.get("inbox_topic", "thunk/agent/inbox")
+    override = (mqtt_topic_override or "").strip()
+    topic = override if override else mqtt_cfg.get("inbox_topic", "thunk/agent/inbox")
     async with aiomqtt.Client(hostname=host, port=port) as client:
         await client.publish(topic, payload=content.encode("utf-8"), qos=1, retain=False)
     return topic
@@ -64,7 +69,13 @@ def main() -> int:
         "--topic",
         action="append",
         default=None,
-        help="Ad-hoc topic query override (repeatable; bypasses notes.db)",
+        help="Ad-hoc news topic query override (repeatable; bypasses notes.db)",
+    )
+    parser.add_argument(
+        "--mqtt-topic",
+        type=str,
+        default=None,
+        help="Override destination MQTT topic (defaults to [mqtt].inbox_topic)",
     )
     args = parser.parse_args()
 
@@ -94,7 +105,9 @@ def main() -> int:
         return 0
 
     try:
-        topic = asyncio.run(_publish_mqtt(config, digest))
+        topic = asyncio.run(
+            _publish_mqtt(config, digest, mqtt_topic_override=args.mqtt_topic)
+        )
         print(f"Successfully sent Exa daily news digest to '{topic}' via MQTT.")
     except Exception as exc:
         print(f"Failed to publish news digest via MQTT: {exc}", file=sys.stderr)

@@ -209,3 +209,57 @@ def test_fetch_exa_news_digest_deduplicates_urls_and_handles_errors(tmp_path):
             now_utc=fixed_now,
             transport=httpx.MockTransport(failing_handler),
         )
+
+
+def test_send_news_cli_mqtt_topic_override(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "send-news.py"
+    spec = importlib.util.spec_from_file_location("send_news_cli", script_path)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+
+    published = []
+
+    class _FakeMQTTClient:
+        def __init__(self, hostname, port):
+            self.hostname = hostname
+            self.port = port
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def publish(self, topic, payload, qos=1, retain=False):
+            published.append(
+                {
+                    "host": self.hostname,
+                    "port": self.port,
+                    "topic": topic,
+                    "payload": payload.decode("utf-8"),
+                    "qos": qos,
+                    "retain": retain,
+                }
+            )
+
+    monkeypatch.setattr(mod.aiomqtt, "Client", _FakeMQTTClient)
+    monkeypatch.setattr(
+        mod,
+        "load_config",
+        lambda: {"mqtt": {"host": "mqtt.local", "port": 1883, "inbox_topic": "thunk/agent/inbox"}},
+    )
+    monkeypatch.setattr(mod, "fetch_exa_news_digest", lambda cfg, **kw: "daily news report (2026-12-09)")
+
+    # 1. Default uses [mqtt].inbox_topic
+    monkeypatch.setattr("sys.argv", ["send-news.py"])
+    assert mod.main() == 0
+    assert published[-1]["topic"] == "thunk/agent/inbox"
+
+    # 2. --mqtt-topic overrides [mqtt].inbox_topic
+    monkeypatch.setattr("sys.argv", ["send-news.py", "--mqtt-topic", "sandbox/test/news"])
+    assert mod.main() == 0
+    assert published[-1]["topic"] == "sandbox/test/news"
