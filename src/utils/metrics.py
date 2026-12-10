@@ -112,10 +112,15 @@ def extract_chunk_usage(chunk: Any, prev_usage: Optional[Dict[str, int]] = None)
         thought_tok = chunk_usage.get("thinking_tokens")
         if cached_tok is None and isinstance(chunk_usage.get("prompt_tokens_details"), dict):
             cached_tok = chunk_usage["prompt_tokens_details"].get("cached_tokens")
+        if thought_tok is None and isinstance(chunk_usage.get("completion_tokens_details"), dict):
+            thought_tok = chunk_usage["completion_tokens_details"].get("reasoning_tokens")
     else:
         details = getattr(chunk_usage, "prompt_tokens_details", None)
         if details is not None and cached_tok is None:
             cached_tok = getattr(details, "cached_tokens", None)
+        comp_details = getattr(chunk_usage, "completion_tokens_details", None)
+        if comp_details is not None and thought_tok is None:
+            thought_tok = getattr(comp_details, "reasoning_tokens", None)
 
     if p_tok is None and c_tok is None and cached_tok is None and thought_tok is None:
         return prev_usage

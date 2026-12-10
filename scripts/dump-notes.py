@@ -49,6 +49,8 @@ def dump_notes(db_path: str, prefix: Optional[str] = None) -> List[Dict[str, Any
                 "summary": n.get("summary") or "",
                 "content": content,
                 "size_chars": len(content),
+                "created_at": n.get("created_at"),
+                "updated_at": n.get("updated_at"),
             }
         )
     return results

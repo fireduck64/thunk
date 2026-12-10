@@ -1,9 +1,14 @@
+from datetime import datetime, timezone
 from typing import List, Callable, Dict, Any, Optional, Set, Tuple
 import os
 import re
 import sqlite3
 from src.components.base import BaseComponent
 from src.utils.config import load_config
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 ASSISTANT_GUARD_ERROR = (
@@ -110,11 +115,21 @@ class StructuredNotesComponent(BaseComponent):
         try:
             with conn:
                 conn.execute(
-                    "CREATE TABLE IF NOT EXISTS notes (key TEXT PRIMARY KEY, value TEXT, summary TEXT DEFAULT '')"
+                    "CREATE TABLE IF NOT EXISTS notes ("
+                    "key TEXT PRIMARY KEY, "
+                    "value TEXT, "
+                    "summary TEXT DEFAULT '', "
+                    "created_at TEXT, "
+                    "updated_at TEXT"
+                    ")"
                 )
                 cols = [row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()]
                 if "summary" not in cols:
                     conn.execute("ALTER TABLE notes ADD COLUMN summary TEXT DEFAULT ''")
+                if "created_at" not in cols:
+                    conn.execute("ALTER TABLE notes ADD COLUMN created_at TEXT")
+                if "updated_at" not in cols:
+                    conn.execute("ALTER TABLE notes ADD COLUMN updated_at TEXT")
                 try:
                     missing_rows = conn.execute(
                         "SELECT key, value FROM notes WHERE summary IS NULL OR summary = ''"
@@ -173,10 +188,11 @@ class StructuredNotesComponent(BaseComponent):
                         or existing_val in _LEGACY_SEED_PROMPTS.get(key, set())
                     ):
                         summary = self._derive_summary(default_val)
+                        now_iso = _utc_now_iso()
                         conn.execute(
-                            "INSERT INTO notes (key, value, summary) VALUES (?, ?, ?) "
-                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary",
-                            (key, default_val, summary),
+                            "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at",
+                            (key, default_val, summary, now_iso, now_iso),
                         )
                         try:
                             conn.execute("DELETE FROM notes_fts WHERE key = ?", (key,))
@@ -230,13 +246,14 @@ class StructuredNotesComponent(BaseComponent):
             note_summary = self._derive_summary(note_content, explicit_summary=str(summary or ""))
 
         fts_text = f"{note_summary}\n{note_content}".strip() if note_summary else note_content
+        now_iso = _utc_now_iso()
         conn = self._connect_db()
         try:
             with conn:
                 conn.execute(
-                    "INSERT INTO notes (key, value, summary) VALUES (?, ?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary",
-                    (canonical_key, note_content, note_summary),
+                    "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at",
+                    (canonical_key, note_content, note_summary, now_iso, now_iso),
                 )
                 try:
                     conn.execute("DELETE FROM notes_fts WHERE key = ?", (canonical_key,))
@@ -333,25 +350,45 @@ class StructuredNotesComponent(BaseComponent):
         finally:
             conn.close()
 
-    def get_all_notes(self) -> List[Dict[str, str]]:
-        """Returns all notes with key, summary, and content for candidate scanning."""
+    def get_all_notes(self) -> List[Dict[str, Any]]:
+        """Returns all notes with key, summary, content, and timestamps for candidate scanning and dumps."""
         conn = self._connect_db()
         try:
             with conn:
-                cols = [row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()]
-                if "summary" in cols:
-                    rows = conn.execute("SELECT key, value, summary FROM notes ORDER BY key ASC").fetchall()
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+                has_summary = "summary" in cols
+                has_timestamps = "created_at" in cols and "updated_at" in cols
+                if has_summary and has_timestamps:
+                    rows = conn.execute(
+                        "SELECT key, value, summary, created_at, updated_at FROM notes ORDER BY key ASC"
+                    ).fetchall()
+                elif has_summary:
+                    rows = [
+                        (k, v, s, None, None)
+                        for k, v, s in conn.execute("SELECT key, value, summary FROM notes ORDER BY key ASC").fetchall()
+                    ]
                 else:
-                    rows = [(k, v, "") for k, v in conn.execute("SELECT key, value FROM notes ORDER BY key ASC").fetchall()]
+                    rows = [
+                        (k, v, "", None, None)
+                        for k, v in conn.execute("SELECT key, value FROM notes ORDER BY key ASC").fetchall()
+                    ]
         finally:
             conn.close()
 
-        items: List[Dict[str, str]] = []
-        for k, v, s in rows:
+        items: List[Dict[str, Any]] = []
+        for k, v, s, created_at, updated_at in rows:
             key_str = str(k or "")
             val_str = str(v or "")
             sum_str = self._derive_summary(val_str, explicit_summary=str(s or ""))
-            items.append({"key": key_str, "summary": sum_str, "content": val_str})
+            items.append(
+                {
+                    "key": key_str,
+                    "summary": sum_str,
+                    "content": val_str,
+                    "created_at": str(created_at) if created_at else None,
+                    "updated_at": str(updated_at) if updated_at else None,
+                }
+            )
         return items
     def get_system_prompt_addition(self) -> str:
         prompt = (
@@ -660,13 +697,14 @@ class StructuredNotesComponent(BaseComponent):
             return ASSISTANT_GUARD_ERROR
 
         summary = self._derive_summary(value)
+        now_iso = _utc_now_iso()
         conn = self._connect_db()
         try:
             with conn:
                 conn.execute(
-                    "INSERT INTO notes (key, value, summary) VALUES (?, ?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary", 
-                    (key, value, summary)
+                    "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at", 
+                    (key, value, summary, now_iso, now_iso)
                 )
                 try:
                     conn.execute("DELETE FROM notes_fts WHERE key = ?", (key,))
@@ -680,10 +718,11 @@ class StructuredNotesComponent(BaseComponent):
     def _reset_seed_prompt_in_db(self, conn: sqlite3.Connection, prompt_key: str) -> None:
         default_val = DEFAULT_SEED_PROMPTS[prompt_key]
         summary = self._derive_summary(default_val)
+        now_iso = _utc_now_iso()
         conn.execute(
-            "INSERT INTO notes (key, value, summary) VALUES (?, ?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary",
-            (prompt_key, default_val, summary),
+            "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at",
+            (prompt_key, default_val, summary, now_iso, now_iso),
         )
         try:
             conn.execute("DELETE FROM notes_fts WHERE key = ?", (prompt_key,))
@@ -740,8 +779,11 @@ class StructuredNotesComponent(BaseComponent):
                 if cursor.fetchone():
                     return f"Error: Destination note '{new_key}' already exists. Delete it first if you want to overwrite."
                     
-                # Perform the rename
-                conn.execute("UPDATE notes SET key = ? WHERE key = ?", (new_key, old_key))
+                # Perform the rename (preserving created_at and bumping updated_at)
+                conn.execute(
+                    "UPDATE notes SET key = ?, updated_at = ? WHERE key = ?",
+                    (new_key, _utc_now_iso(), old_key),
+                )
                 try:
                     conn.execute("UPDATE notes_fts SET key = ? WHERE key = ?", (new_key, old_key))
                 except Exception:

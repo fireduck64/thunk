@@ -109,13 +109,17 @@ class TieredMemoryComponent(BaseComponent):
                         thread_id TEXT NOT NULL DEFAULT 'main',
                         tool_calls TEXT,
                         tool_call_id TEXT,
-                        name TEXT
+                        name TEXT,
+                        reasoning TEXT,
+                        model TEXT
                     )
                 """)
                 self._ensure_column(conn, "archival_log", "thread_id", "TEXT NOT NULL DEFAULT 'main'")
                 self._ensure_column(conn, "archival_log", "tool_calls", "TEXT")
                 self._ensure_column(conn, "archival_log", "tool_call_id", "TEXT")
                 self._ensure_column(conn, "archival_log", "name", "TEXT")
+                self._ensure_column(conn, "archival_log", "reasoning", "TEXT")
+                self._ensure_column(conn, "archival_log", "model", "TEXT")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_archival_log_thread_id ON archival_log(thread_id, id)")
 
                 conn.execute("""
@@ -351,6 +355,8 @@ class TieredMemoryComponent(BaseComponent):
 
             tool_call_id = str(msg.get("tool_call_id")) if msg.get("tool_call_id") else None
             tool_name = str(msg.get("name")) if msg.get("name") else None
+            reasoning = str(msg.get("reasoning")) if msg.get("reasoning") else None
+            model_name = str(msg.get("model")) if msg.get("model") else None
                 
             saved = False
             for attempt in range(self.max_retries):
@@ -359,8 +365,8 @@ class TieredMemoryComponent(BaseComponent):
                     conn = self._connect_db()
                     with conn:
                         cursor = conn.execute(
-                            "INSERT INTO archival_log (role, content, thread_id, tool_calls, tool_call_id, name) VALUES (?, ?, ?, ?, ?, ?)", 
-                            (role, str(content), self.thread_id, tool_calls_json, tool_call_id, tool_name)
+                            "INSERT INTO archival_log (role, content, thread_id, tool_calls, tool_call_id, name, reasoning, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
+                            (role, str(content), self.thread_id, tool_calls_json, tool_call_id, tool_name, reasoning, model_name)
                         )
                         msg["_db_id"] = cursor.lastrowid
                     saved = True
@@ -435,6 +441,7 @@ class TieredMemoryComponent(BaseComponent):
                         "thread_id": self.thread_id,
                         "chunks_compressed": swept_chunks,
                         "remaining_tokens": total_tokens,
+                        "model": getattr(agent, "model", None),
                     },
                 )
 

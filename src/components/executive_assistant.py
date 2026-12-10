@@ -1004,9 +1004,9 @@ class ExecutiveAssistantComponent(BaseComponent):
         self,
         messages: List[Dict[str, Any]],
         incoming_event: str,
-    ) -> None:
+    ) -> Optional[Dict[str, Any]]:
         if self.belief_comp is None or not getattr(self.belief_comp, "enabled", True):
-            return
+            return None
 
         bg_cfg = self.config.get("belief_graph", {})
         default_depth = int(
@@ -1055,11 +1055,11 @@ class ExecutiveAssistantComponent(BaseComponent):
                         self.belief_comp.record_belief_access(probe_ids)
 
             if not nodes:
-                return
+                return None
 
             worldview_block = self.belief_comp.format_worldview_block(nodes)
             if not worldview_block:
-                return
+                return None
 
             insert_idx = len(messages)
             for idx in range(len(messages) - 1, -1, -1):
@@ -1076,9 +1076,16 @@ class ExecutiveAssistantComponent(BaseComponent):
                     "_transient_worldview": True,
                 },
             )
-            self.belief_comp.reinforce_coactivated_edges([int(b["id"]) for b in nodes])
+            belief_ids = [int(b["id"]) for b in nodes]
+            self.belief_comp.reinforce_coactivated_edges(belief_ids)
+            return {
+                "thread_id": self.thread_id,
+                "worldview": worldview_block,
+                "belief_ids": belief_ids,
+            }
         except Exception as e:
             print(f"[ExecutiveAssistant:{self.thread_id}] Warning during belief worldview injection: {e}")
+            return None
 
     async def _handle_before_llm_call(self, payload: Dict[str, Any]) -> None:
         agent = payload.get("agent") or getattr(self, "agent", None)
@@ -1132,7 +1139,12 @@ class ExecutiveAssistantComponent(BaseComponent):
             return
         self._last_briefed_sig = sig
 
-        self._inject_worldview_block(messages, incoming_event)
+        wv_payload = self._inject_worldview_block(messages, incoming_event)
+        if wv_payload and agent is not None and hasattr(agent, "event_bus"):
+            try:
+                await agent.event_bus.publish("worldview_injected", wv_payload)
+            except Exception:
+                pass
 
         if self.notes_comp is None:
             return

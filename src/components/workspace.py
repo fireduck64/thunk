@@ -20,9 +20,9 @@ This directory contains an automatically updated, read-only snapshot of your own
 ## Databases & Schemas
 
 ### 1. `memory.db` (Tiered, Subconscious & Belief Graph Memory)
-- `archival_log`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, content TEXT, timestamp DATETIME)` — Complete chronological log of all messages and tool executions.
-- `core_summary`: `(id INTEGER PRIMARY KEY, summary TEXT)` — Current active rolling core summary (row `id = 1`).
-- `core_summary_history`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT, compacted_up_to_id INTEGER, timestamp DATETIME)` — Historical log of every memory compaction and summary revision.
+- `archival_log`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, content TEXT, timestamp DATETIME, thread_id TEXT, tool_calls TEXT, tool_call_id TEXT, name TEXT, reasoning TEXT, model TEXT)` — Complete chronological log of all messages, private model reasoning/thinking text, generating model names, and tool executions.
+- `core_summary`: `(id INTEGER PRIMARY KEY, summary TEXT, thread_id TEXT)` — Current active rolling core summary per thread.
+- `core_summary_history`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT, compacted_up_to_id INTEGER, timestamp DATETIME, thread_id TEXT)` — Historical log of every memory compaction and summary revision.
 - `memory_settings`: `(key TEXT PRIMARY KEY, value TEXT)` — Compaction and archivist state pointers (e.g., `last_compacted_id`, `belief_archivist_last_log_id`).
 - `layer_1_pool`: `(id TEXT PRIMARY KEY, content TEXT, metadata TEXT, hits INTEGER, age INTEGER, last_similarity REAL, updated_at DATETIME)` — Stateful Spreading Activation working pool candidates.
 - `beliefs`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, claim TEXT, epistemic_bucket TEXT, status TEXT, confidence REAL, revision_note TEXT, evidence_refs TEXT, activation_count INTEGER, created_at DATETIME, updated_at DATETIME, last_accessed_at DATETIME)` — Epistemic belief nodes and retained retraction tombstones (`refuted`, `superseded`, `needs_review`).
@@ -31,7 +31,7 @@ This directory contains an automatically updated, read-only snapshot of your own
 - `belief_inbox`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, claim TEXT, stance TEXT, reason TEXT, processed INTEGER, created_at DATETIME)` — Staging queue for `record_belief` declarations awaiting `BeliefArchivist` review.
 
 ### 2. `notes.db` (Structured Notes)
-- `notes`: `(key TEXT PRIMARY KEY, value TEXT)` — Hierarchical key-value scratchpad notes (including `sticky`).
+- `notes`: `(key TEXT PRIMARY KEY, value TEXT, summary TEXT, created_at TEXT, updated_at TEXT)` — Hierarchical key-value scratchpad notes (including `sticky`, read-only `assistant/*` dossiers, and `prompts/*` templates) with ISO-8601 UTC creation and update timestamps.
 
 ### 3. `tasks.db` (Priority Task Queue)
 - `task_queue`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, priority INTEGER, description TEXT)` — Pending autonomous tasks.
@@ -229,9 +229,16 @@ class WorkspaceComponent(BaseComponent):
                     except OSError:
                         pass
 
-        # 4. Ensure README.md exists in mind_ro_dir
+        # 4. Ensure README.md in mind_ro_dir stays up to date with MIND_README_CONTENT
         readme_path = os.path.join(self.mind_ro_dir, "README.md")
-        if not os.path.exists(readme_path):
+        existing_readme = None
+        if os.path.exists(readme_path):
+            try:
+                with open(readme_path, "r", encoding="utf-8") as rf:
+                    existing_readme = rf.read()
+            except OSError:
+                existing_readme = None
+        if existing_readme != MIND_README_CONTENT:
             tmp_readme = f"{readme_path}.tmp"
             with open(tmp_readme, "w", encoding="utf-8") as f:
                 f.write(MIND_README_CONTENT)

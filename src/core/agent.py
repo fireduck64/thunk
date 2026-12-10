@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime
 import json
 import inspect
+import re
 import sys
 import time
 import uuid
@@ -72,7 +73,9 @@ class AgentCore:
         self.last_finish_reason = None
         self.last_ttft_ms = None
         self.last_usage = None
+        self.last_reasoning = None
         self.last_agent_turn_prompt_tokens = 0
+        self._bg_event_tasks: set = set()
         self.consecutive_no_tool_turns = 0
         self.consecutive_length_truncations = 0
         default_max_no_tool = 2 if self.thread_id == "social" else 3
@@ -165,6 +168,16 @@ class AgentCore:
             default_headers=self._default_headers,
         )
 
+    def _schedule_event_publish(self, event_name: str, payload: dict) -> None:
+        """Schedules an async EventBus publish from a synchronous lifecycle method when a loop is running."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(self.event_bus.publish(event_name, payload))
+        self._bg_event_tasks.add(task)
+        task.add_done_callback(self._bg_event_tasks.discard)
+
     def _persist_boost_state(self) -> None:
         for comp in self.components:
             save_fn = getattr(comp, "save_boost_state", None)
@@ -249,6 +262,17 @@ class AgentCore:
             f"{reason_suffix}"
         )
         print(f"[Boost:{self.thread_id}] {summary}", flush=True)
+        self._schedule_event_publish(
+            "boost_activated",
+            {
+                "thread_id": self.thread_id,
+                "model": self.model,
+                "provider": self.provider,
+                "base_model": self.base_model,
+                "restored": False,
+                "state": dict(self.boost_state),
+            },
+        )
         return {"ok": True, "state": dict(self.boost_state), "summary": summary}
 
     def restore_boost_state(self, saved_state: dict) -> bool:
@@ -292,6 +316,17 @@ class AgentCore:
             f"(remaining: {self.format_boost_budget(self.boost_state)}).",
             flush=True,
         )
+        self._schedule_event_publish(
+            "boost_activated",
+            {
+                "thread_id": self.thread_id,
+                "model": self.model,
+                "provider": self.provider,
+                "base_model": self.base_model,
+                "restored": True,
+                "state": dict(self.boost_state),
+            },
+        )
         return True
 
     async def deactivate_boost(self, reason: str = "completed", append_notice: bool = True) -> dict:
@@ -326,7 +361,15 @@ class AgentCore:
             await self.add_message("system", f"[System Notice] {summary}")
         await self.event_bus.publish(
             "boost_deactivated",
-            {"agent": self, "thread_id": self.thread_id, "reason": reason, "previous_state": prev_state},
+            {
+                "agent": self,
+                "thread_id": self.thread_id,
+                "reason": reason,
+                "boost_model": prev_model,
+                "base_model": self.model,
+                "base_provider": self.provider,
+                "previous_state": prev_state,
+            },
         )
         return {"ok": True, "was_boosted": True, "summary": summary}
 
@@ -385,7 +428,9 @@ class AgentCore:
         self.event_bus.subscribe("memory_compaction_sweep_completed", component.on_event)
         self.event_bus.subscribe("boost_activated", component.on_event)
         self.event_bus.subscribe("boost_deactivated", component.on_event)
+        self.event_bus.subscribe("subconscious_recall_injected", component.on_event)
         self.event_bus.subscribe("assistant_briefing_injected", component.on_event)
+        self.event_bus.subscribe("worldview_injected", component.on_event)
         self.event_bus.subscribe("assistant_notes_updated", component.on_event)
         self.event_bus.subscribe("assistant_note_compacted", component.on_event)
 
@@ -475,7 +520,11 @@ class AgentCore:
 
             # 2. Assistant turn
             if role == "assistant":
-                out_msg = {k: v for k, v in msg.items() if not k.startswith("_")}
+                out_msg = {
+                    k: v
+                    for k, v in msg.items()
+                    if not k.startswith("_") and k not in ("reasoning", "model")
+                }
 
                 # Guarantee every assistant turn follows a user or tool turn
                 has_non_system = any(m.get("role") != "system" for m in wire_messages)
@@ -646,9 +695,11 @@ class AgentCore:
     async def _accumulate_stream(self, stream) -> ChatCompletionMessage:
         """
         Consumes an OpenAI async stream chunk-by-chunk to prevent proxy timeouts,
-        then reconstructs and returns the final parsed ChatCompletionMessage.
+        then reconstructs and returns the final parsed ChatCompletionMessage
+        (preserving separate reasoning/thinking text when emitted by the model).
         """
         content = ""
+        reasoning = ""
         tool_calls_dict = {}
         finish_reason = None
         t0 = time.perf_counter()
@@ -667,6 +718,19 @@ class AgentCore:
                 finish_reason = chunk.choices[0].finish_reason
 
             delta = chunk.choices[0].delta
+
+            delta_reasoning = (
+                getattr(delta, "reasoning_content", None)
+                or getattr(delta, "reasoning", None)
+            )
+            if not delta_reasoning:
+                extra = getattr(delta, "model_extra", None)
+                if isinstance(extra, dict):
+                    delta_reasoning = extra.get("reasoning_content") or extra.get("reasoning")
+            if delta_reasoning:
+                if ttft_ms is None:
+                    ttft_ms = (time.perf_counter() - t0) * 1000.0
+                reasoning += str(delta_reasoning)
             
             if delta.content:
                 if ttft_ms is None:
@@ -692,9 +756,21 @@ class AgentCore:
                     if tc.function.arguments:
                         tool_calls_dict[idx]["function"]["arguments"] += tc.function.arguments
 
+        # Fallback: if a model emitted leading inline <think>...</think> tags inside content
+        # instead of a separate delta.reasoning / delta.reasoning_content field, split it cleanly.
+        if not reasoning and content:
+            m_think = re.match(r"^\s*<think>(.*?)</think>\s*(.*)$", content, flags=re.DOTALL | re.IGNORECASE)
+            if m_think:
+                extracted_thought = m_think.group(1).strip()
+                if extracted_thought:
+                    reasoning = extracted_thought
+                content = m_think.group(2)
+
+        clean_reasoning = reasoning.strip() or None
         self.last_finish_reason = finish_reason
         self.last_ttft_ms = ttft_ms
         self.last_usage = usage_dict
+        self.last_reasoning = clean_reasoning
 
         tool_calls = []
         if tool_calls_dict:
@@ -730,11 +806,14 @@ class AgentCore:
             if recovered_tcs:
                 tool_calls = recovered_tcs
 
-        return ChatCompletionMessage(
-            role="assistant",
-            content=content if content else None,
-            tool_calls=tool_calls if tool_calls else None
-        )
+        msg_kwargs: dict = {
+            "role": "assistant",
+            "content": content if content else None,
+            "tool_calls": tool_calls if tool_calls else None,
+        }
+        if clean_reasoning:
+            msg_kwargs["reasoning_content"] = clean_reasoning
+        return ChatCompletionMessage(**msg_kwargs)
 
     def _recover_text_tool_calls(self, content: str) -> tuple[str, list[ChatCompletionMessageToolCall]]:
         """
@@ -896,8 +975,16 @@ class AgentCore:
                 self.last_agent_turn_prompt_tokens = int(req_tok)
             if req_tok is None:
                 req_tok = count_tokens(wire_messages, agent=self)
-            resp_text_for_tok = (message.content or "") + (
-                str(message.tool_calls) if message.tool_calls else ""
+            reasoning_text = (
+                getattr(message, "reasoning_content", None)
+                or getattr(message, "reasoning", None)
+                or self.last_reasoning
+                or ""
+            )
+            resp_text_for_tok = (
+                (str(reasoning_text) if reasoning_text else "")
+                + (message.content or "")
+                + (str(message.tool_calls) if message.tool_calls else "")
             )
             resp_tok = usage.get("completion_tokens")
             if resp_tok is None:
@@ -909,6 +996,8 @@ class AgentCore:
                 llm_span.inc("cached_tokens", int(usage["cached_tokens"]))
             if usage.get("thinking_tokens") is not None:
                 llm_span.inc("thinking_tokens", int(usage["thinking_tokens"]))
+            elif reasoning_text:
+                llm_span.inc("thinking_tokens", count_tokens(str(reasoning_text), agent=self))
             llm_span.inc("response_bytes", len(resp_text_for_tok.encode("utf-8")))
             llm_span.inc("tool_calls", len(message.tool_calls or []))
             llm_span.set_field("finish_reason", self.last_finish_reason or "stop")
@@ -1062,6 +1151,7 @@ class AgentCore:
                 
                 wire_messages = self._prepare_llm_messages()
                 turn_boost_seq = self._boost_seq if self.is_boosted else None
+                turn_model = self.model
                 message = await self._call_llm_with_retries(wire_messages)
 
                 # Clear transient base64 images now that the LLM has seen them on this call
@@ -1069,10 +1159,17 @@ class AgentCore:
                 
                 # Tell the logger exactly what the LLM returned
                 # (We pass the reconstructed message instead of the raw stream)
-                await self.event_bus.publish("after_llm_call", {"agent": self, "response": message})
+                await self.event_bus.publish("after_llm_call", {"agent": self, "response": message, "model": turn_model})
                 
                 # Convert the object to a dict safely to store in our messages list
-                msg_dict = {"role": "assistant"}
+                msg_dict = {"role": "assistant", "model": turn_model}
+                reasoning_text = (
+                    getattr(message, "reasoning_content", None)
+                    or getattr(message, "reasoning", None)
+                    or self.last_reasoning
+                )
+                if reasoning_text:
+                    msg_dict["reasoning"] = str(reasoning_text)
                 if message.content:
                     msg_dict["content"] = message.content
                 if message.tool_calls:
@@ -1165,6 +1262,14 @@ class AgentCore:
                     recall_prefix = modified.split("--- End Recall ---\n\n", 1)[0] + "--- End Recall ---\n\n"
                 elif modified.endswith(combined_text):
                     recall_prefix = modified[: -len(combined_text)]
+                if recall_prefix.strip():
+                    await self.event_bus.publish(
+                        "subconscious_recall_injected",
+                        {
+                            "thread_id": self.thread_id,
+                            "recall": recall_prefix.strip(),
+                        },
+                    )
 
         # Drain any straggler messages that arrived while subconscious recall was running
         # without triggering a second synthesis cycle.

@@ -26,6 +26,7 @@ class _DeltaToolCall:
 class _StreamDelta:
     content: Optional[str] = None
     tool_calls: Optional[List[_DeltaToolCall]] = None
+    reasoning_content: Optional[str] = None
 
 
 @dataclass
@@ -316,6 +317,7 @@ class GeminiOpenAIClientAdapter:
 
         config_kwargs: Dict[str, Any] = {
             "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+            "thinking_config": types.ThinkingConfig(include_thoughts=True),
         }
         if system_instruction:
             config_kwargs["system_instruction"] = system_instruction
@@ -326,13 +328,25 @@ class GeminiOpenAIClientAdapter:
         if temperature is not None:
             config_kwargs["temperature"] = float(temperature)
 
-        gen_config = types.GenerateContentConfig(**config_kwargs)
-
-        response_stream = await self._genai_client.aio.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=gen_config,
-        )
+        try:
+            gen_config = types.GenerateContentConfig(**config_kwargs)
+            response_stream = await self._genai_client.aio.models.generate_content_stream(
+                model=model,
+                contents=contents,
+                config=gen_config,
+            )
+        except Exception as exc:
+            err_low = str(exc).lower()
+            if "thinking" in err_low or "include_thoughts" in err_low:
+                fallback_kwargs = {k: v for k, v in config_kwargs.items() if k != "thinking_config"}
+                gen_config = types.GenerateContentConfig(**fallback_kwargs)
+                response_stream = await self._genai_client.aio.models.generate_content_stream(
+                    model=model,
+                    contents=contents,
+                    config=gen_config,
+                )
+            else:
+                raise
 
         tc_index = 0
         saw_tool_call = False
@@ -381,7 +395,18 @@ class GeminiOpenAIClientAdapter:
 
             for part in parts:
                 if getattr(part, "thought", False) and not getattr(part, "function_call", None):
-                    # Skip internal reasoning summary parts so only visible monologue is appended
+                    thought_text = getattr(part, "text", None)
+                    if thought_text:
+                        delta = _StreamDelta(
+                            content=None,
+                            tool_calls=None,
+                            reasoning_content=str(thought_text),
+                        )
+                        yielded_in_chunk = True
+                        yield _StreamChunk(
+                            choices=[_StreamChoice(delta=delta, finish_reason=None)],
+                            usage=usage_dict,
+                        )
                     continue
 
                 fn_call = getattr(part, "function_call", None)
