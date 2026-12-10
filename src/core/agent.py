@@ -705,6 +705,8 @@ class AgentCore:
         t0 = time.perf_counter()
         ttft_ms = None
         usage_dict = None
+        streamed_reasoning = False
+        streamed_content = False
         
         async for chunk in stream:
             parsed_usage = extract_chunk_usage(chunk, prev_usage=usage_dict)
@@ -730,13 +732,22 @@ class AgentCore:
             if delta_reasoning:
                 if ttft_ms is None:
                     ttft_ms = (time.perf_counter() - t0) * 1000.0
-                reasoning += str(delta_reasoning)
+                reasoning_chunk = str(delta_reasoning)
+                reasoning += reasoning_chunk
+                if self.debug_stream:
+                    if not streamed_reasoning:
+                        print(f"\n[Thinking:{self.thread_id}] ", end="", flush=True)
+                        streamed_reasoning = True
+                    print(reasoning_chunk, end="", flush=True)
             
             if delta.content:
                 if ttft_ms is None:
                     ttft_ms = (time.perf_counter() - t0) * 1000.0
                 content += delta.content
                 if self.debug_stream:
+                    if streamed_reasoning and not streamed_content:
+                        print(f"\n[Monologue:{self.thread_id}] ", end="", flush=True)
+                    streamed_content = True
                     print(delta.content, end="", flush=True)
                 
             if delta.tool_calls:
@@ -798,8 +809,8 @@ class AgentCore:
                     tc_obj._thought_signature = tc_data["thought_signature"]
                 tool_calls.append(tc_obj)
 
-        if self.debug_stream and content:
-            print() # Print a final newline after the stream finishes
+        if self.debug_stream and (streamed_reasoning or streamed_content):
+            print(flush=True) # Print a final newline after the stream finishes
 
         if not tool_calls and content and "[Called tool " in content:
             content, recovered_tcs = self._recover_text_tool_calls(content)
@@ -1182,6 +1193,9 @@ class AgentCore:
                     msg_dict["content"] = ""
                     
                 await self._append_message(msg_dict)
+
+                if reasoning_text and not self.debug_stream:
+                    print(f"[Agent Thinking:{self.thread_id}]: {reasoning_text}", flush=True)
                 
                 # 2. Check for Tool Calls
                 if message.tool_calls:

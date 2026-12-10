@@ -405,3 +405,29 @@ def test_notes_timestamps_honest_migration_and_dump_notes(tmp_path, monkeypatch)
     assert dumped[0]["key"] == "research/rxj1131"
     assert dumped[0]["created_at"] == "2026-12-10T11:00:00Z"
     assert dumped[0]["updated_at"] == "2026-12-10T13:45:00Z"
+
+
+@pytest.mark.asyncio
+async def test_thinking_streams_live_to_stdout_console(capsys):
+    agent = AgentCore(thread_id="mind", provider="openai", model_name="qwen4:latest")
+    agent.debug_stream = True
+    capsys.readouterr()  # clear init stdout
+
+    async def _stream():
+        yield SimpleNamespace(
+            choices=[SimpleNamespace(delta=ChoiceDelta.model_validate({"reasoning": "First I think... "}), finish_reason=None)],
+            usage=None,
+        )
+        yield SimpleNamespace(
+            choices=[SimpleNamespace(delta=ChoiceDelta.model_validate({"reasoning": "then I decide."}), finish_reason=None)],
+            usage=None,
+        )
+        yield SimpleNamespace(
+            choices=[SimpleNamespace(delta=ChoiceDelta.model_validate({"content": "Visible reply."}), finish_reason="stop")],
+            usage=None,
+        )
+
+    await agent._accumulate_stream(_stream())
+    out = capsys.readouterr().out
+    assert "[Thinking:mind] First I think... then I decide." in out
+    assert "[Monologue:mind] Visible reply." in out
