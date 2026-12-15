@@ -6,8 +6,8 @@ import os
 # Add the project root to the path so we can import src.utils.config
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from qdrant_client import QdrantClient
 from src.utils.config import load_config, set_config_path
+from src.utils.qdrant import create_qdrant_client
 
 def main():
     parser = argparse.ArgumentParser(description="Dump records from a Qdrant vector collection")
@@ -26,7 +26,7 @@ def main():
     
     print(f"Connecting to Qdrant at {host}:{port}...")
     try:
-        client = QdrantClient(host=host, port=port)
+        client = create_qdrant_client(config, host=host, port=port)
     except Exception as e:
         print(f"Failed to connect to Qdrant: {e}")
         return

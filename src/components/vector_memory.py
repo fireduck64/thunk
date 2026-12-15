@@ -4,11 +4,11 @@ import uuid
 import requests
 from datetime import datetime
 from typing import List, Callable, Dict, Any
-from qdrant_client import QdrantClient
 from qdrant_client.models import VectorParams, Distance, PointStruct, PointIdsList
 from src.components.base import BaseComponent
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan
+from src.utils.qdrant import create_qdrant_client
 
 class VectorMemoryComponent(BaseComponent):
     """
@@ -43,11 +43,14 @@ class VectorMemoryComponent(BaseComponent):
         self._client = None
         self._ensure_collection()
 
+    def _create_client(self):
+        return create_qdrant_client(self.config, host=self.host, port=self.port)
+
     def _ensure_collection(self):
         """Creates the collection in Qdrant if it doesn't exist. Retries loudly and exits on failure."""
         for attempt in range(self.max_retries):
             try:
-                client = QdrantClient(host=self.host, port=self.port)
+                client = self._create_client()
                 try:
                     client.get_collection(self.collection)
                 except Exception:
@@ -186,7 +189,7 @@ class VectorMemoryComponent(BaseComponent):
             for attempt in range(self.max_retries):
                 try:
                     if not self._client:
-                        self._client = QdrantClient(host=self.host, port=self.port)
+                        self._client = self._create_client()
 
                     points = []
                     with span.subtimer("embedding_ms"):
@@ -258,7 +261,7 @@ class VectorMemoryComponent(BaseComponent):
         ) as span:
             span.inc("request_bytes", len((query or "").encode("utf-8")))
             if not self._client:
-                self._client = QdrantClient(host=self.host, port=self.port)
+                self._client = self._create_client()
 
             with span.subtimer("embedding_ms"):
                 query_vector = self._get_embedding(query)
@@ -306,7 +309,7 @@ class VectorMemoryComponent(BaseComponent):
             span.inc("request_bytes", len((query or "").encode("utf-8")))
             try:
                 if not self._client:
-                    self._client = QdrantClient(host=self.host, port=self.port)
+                    self._client = self._create_client()
                     
                 with span.subtimer("embedding_ms"):
                     query_vector = self._get_embedding(query)
@@ -345,7 +348,7 @@ class VectorMemoryComponent(BaseComponent):
         print(f"[VectorMemory] Dumping memory (limit={limit}, offset={offset})...")
         try:
             if not self._client:
-                self._client = QdrantClient(host=self.host, port=self.port)
+                self._client = self._create_client()
             
             # Use scroll to retrieve raw points without vector search
             result, next_page_offset = self._client.scroll(
@@ -384,7 +387,7 @@ class VectorMemoryComponent(BaseComponent):
         nearest neighbors with cosine similarity >= `score_threshold` (excluding `point_id` itself).
         """
         if not self._client:
-            self._client = QdrantClient(host=self.host, port=self.port)
+            self._client = self._create_client()
 
         records = self._client.retrieve(
             collection_name=self.collection,
@@ -425,7 +428,7 @@ class VectorMemoryComponent(BaseComponent):
         if not point_ids:
             return
         if not self._client:
-            self._client = QdrantClient(host=self.host, port=self.port)
+            self._client = self._create_client()
         self._client.delete(
             collection_name=self.collection,
             points_selector=PointIdsList(points=[str(pid) for pid in point_ids]),
@@ -434,7 +437,7 @@ class VectorMemoryComponent(BaseComponent):
     def upsert_point(self, point_id: str, content: str, metadata: Dict[str, Any] = None) -> None:
         """Embeds `content` and upserts `point_id` in place in Qdrant."""
         if not self._client:
-            self._client = QdrantClient(host=self.host, port=self.port)
+            self._client = self._create_client()
         vector = self._get_embedding(content)
         timestamp = datetime.utcnow().isoformat() + "Z"
         payload = {

@@ -2,9 +2,9 @@ import uuid
 import pytest
 
 pytestmark = pytest.mark.integration
-from qdrant_client import QdrantClient
 from qdrant_client.models import VectorParams, Distance, PointStruct
 from src.utils.config import load_config
+from src.utils.qdrant import create_qdrant_client
 from src.components.vector_memory import VectorMemoryComponent
 from src.components.knowledge import KnowledgeBaseComponent
 
@@ -12,7 +12,7 @@ from src.components.knowledge import KnowledgeBaseComponent
 def _delete_test_collection(collection_name: str):
     assert collection_name.startswith("test_"), f"Refusing to delete non-test collection: {collection_name}"
     cfg = load_config()
-    client = QdrantClient(host=cfg["vectordb"]["host"], port=cfg["vectordb"]["port"])
+    client = create_qdrant_client(cfg)
     try:
         client.delete_collection(collection_name=collection_name)
     except Exception:
@@ -67,7 +67,7 @@ def test_embeddings_and_vector_memory():
         spec.loader.exec_module(mod)
 
         buf = io.StringIO()
-        q_client = QdrantClient(host=cfg["vectordb"]["host"], port=cfg["vectordb"]["port"])
+        q_client = create_qdrant_client(cfg)
         count = mod.dump_collection_jsonl(q_client, collection, out_stream=buf)
         assert count == 2
         lines = [json.loads(line) for line in buf.getvalue().strip().splitlines()]
@@ -91,7 +91,7 @@ def test_knowledge_base_embeddings_and_search():
     _delete_test_collection(collection)
 
     kb = KnowledgeBaseComponent()
-    client = QdrantClient(host=cfg["vectordb"]["host"], port=cfg["vectordb"]["port"])
+    client = create_qdrant_client(cfg)
     try:
         client.create_collection(
             collection_name=collection,

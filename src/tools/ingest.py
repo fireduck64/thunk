@@ -7,11 +7,11 @@ import requests
 import ebooklib
 from ebooklib import epub
 from bs4 import BeautifulSoup
-from qdrant_client import QdrantClient
 from qdrant_client.models import VectorParams, Distance, PointStruct
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from src.utils.config import load_config, set_config_path
+from src.utils.qdrant import create_qdrant_client
 
 def get_embedding(text: str, ollama_url: str, embedding_model: str, api_key: str, agent_name: str = "Thunk", thread_id: str = "main") -> list[float]:
     """Calls Ollama to convert text into a vector (list of floats)."""
@@ -71,7 +71,7 @@ def ingest_file(epub_path: str):
     agent_name = config.get("agent", {}).get("name", "Thunk")
 
     # 1. Connect to Qdrant Vector DB
-    client = QdrantClient(host=qdrant_host, port=qdrant_port)
+    client = create_qdrant_client(config, host=qdrant_host, port=qdrant_port)
     
     # Check if collection exists, if not create it.
     # nomic-embed-text produces vectors of size 768.

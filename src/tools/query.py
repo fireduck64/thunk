@@ -2,10 +2,10 @@ import argparse
 import sys
 import os
 import requests
-from qdrant_client import QdrantClient
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from src.utils.config import load_config, set_config_path
+from src.utils.qdrant import create_qdrant_client
 
 def get_embedding(text: str, ollama_url: str, embedding_model: str, api_key: str, agent_name: str = "Thunk", thread_id: str = "main") -> list[float]:
     headers = {
@@ -42,7 +42,7 @@ def search(query: str, limit: int = 3):
     query_vector = get_embedding(query, ollama_url, embedding_model, api_key, agent_name=agent_name)
     
     # 2. Search Qdrant for the closest matching vectors
-    client = QdrantClient(host=qdrant_host, port=qdrant_port)
+    client = create_qdrant_client(config, host=qdrant_host, port=qdrant_port)
     
     search_result = client.search(
         collection_name=collection_name,

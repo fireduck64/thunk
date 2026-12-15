@@ -77,7 +77,7 @@ Configure the following sections in `data/thunk/config.toml`:
 2. **`[tokenizer]`**: Set the HuggingFace tokenizer model path (`unsloth/gemma-7b`) used for memory watermark counting.
 3. **`[memory]` / `[notes]` / `[tasks]` / `[reader]` / `[skills]` / `[logging]`**: Set per-agent database and directory paths.
 4. **`[embeddings]`**: Point to your Ollama embeddings endpoint (`nomic-embed-text`).
-5. **`[vectordb]`**: Configure host, port, `knowledge_collection`, and per-agent `memory_collection` for Qdrant (`localhost:6333`).
+5. **`[vectordb]`**: Configure host, port, optional `api_key` (matching `QDRANT_API_KEY` in `.env` when Qdrant authentication is enabled), `knowledge_collection`, and per-agent `memory_collection` for Qdrant (`localhost:6333`).
 6. **`[mqtt]`**: Set broker credentials and topics for operator communication.
 7. **`[discord]`**: Add your bot token and optional allowed channel ID.
 8. **`[oracle]`**: Add your Google Gemini API key (`gemini_api_key`) and model (`gemini-3.8-flash`).

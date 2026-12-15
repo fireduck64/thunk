@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointIdsList
 from src.utils.config import load_config, set_config_path
+from src.utils.qdrant import create_qdrant_client
 
 
 def _normalize_vec(vec: Any) -> Optional[List[float]]:
@@ -193,7 +194,7 @@ def main():
     else:
         backup_path = None
 
-    client = QdrantClient(host=host, port=port)
+    client = create_qdrant_client(config, host=host, port=port)
     stats = migrate_agent_memory(
         client=client,
         collection_name=collection,

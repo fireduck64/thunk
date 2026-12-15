@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from qdrant_client import QdrantClient
 from src.utils.config import load_config, set_config_path
+from src.utils.qdrant import create_qdrant_client
 
 
 def _normalize_vector(vec):
@@ -90,7 +91,7 @@ def main():
     )
 
     try:
-        client = QdrantClient(host=host, port=port)
+        client = create_qdrant_client(config, host=host, port=port)
         dump_collection_jsonl(client, collection_name, out_stream=sys.stdout)
     except BrokenPipeError:
         try:

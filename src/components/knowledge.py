@@ -1,8 +1,8 @@
 from typing import List, Callable, Dict, Any
-from qdrant_client import QdrantClient
 from src.components.base import BaseComponent
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan
+from src.utils.qdrant import create_qdrant_client
 import requests
 
 class KnowledgeBaseComponent(BaseComponent):
@@ -85,7 +85,7 @@ class KnowledgeBaseComponent(BaseComponent):
             span.inc("request_bytes", len((query or "").encode("utf-8")))
             try:
                 if not self._client:
-                    self._client = QdrantClient(host=self.host, port=self.port)
+                    self._client = create_qdrant_client(self.config, host=self.host, port=self.port)
                     
                 with span.subtimer("embedding_ms"):
                     query_vector = self._get_embedding(query)

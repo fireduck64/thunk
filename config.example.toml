@@ -149,6 +149,8 @@ model_name = "nomic-embed-text"
 # Qdrant vector database configuration
 host = "localhost"
 port = 6333
+api_key = ""                              # Set matching QDRANT_API_KEY in .env when Qdrant auth is enabled (or export QDRANT_API_KEY)
+https = false                             # Keep false for local loopback/Docker-bridge HTTP Qdrant
 knowledge_collection = "knowledge_base"  # Static external knowledge collection (REQUIRED)
 memory_collection = "agent_memory"       # Agent's personal episodic and semantic memory collection (REQUIRED)
 
