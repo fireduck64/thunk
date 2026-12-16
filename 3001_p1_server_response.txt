@@ -1,0 +1,5 @@
+POST https://api.everybody.codes/event/3001/quest/1/part/1/answerQos
+HTTP 200
+content-type: application/json; charset=utf-8
+--- raw body (verbatim) ---
+{"correct":true,"heads":1,"steps":7320,"states":392,"rules":768,"globalTime":17829448931,"localTime":7519222}
