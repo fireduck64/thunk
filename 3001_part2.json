@@ -1,0 +1,1511 @@
+{
+ "limits": {
+  "heads": 10,
+  "states": 1000,
+  "rules": 10000,
+  "steps": 1000000,
+  "bytes": 1000000
+ },
+ "cases": [
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 5,
+     "y": 0
+    }
+   },
+   "data": "ABDBAC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   "data": "A",
+   "validate": "TEXT",
+   "expected": ""
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   "data": "B",
+   "validate": "TEXT",
+   "expected": "P"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   "data": "C",
+   "validate": "TEXT",
+   "expected": "PPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   "data": "D",
+   "validate": "TEXT",
+   "expected": "PPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 5,
+     "y": 0
+    }
+   },
+   "data": "DABADC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 6,
+     "y": 0
+    }
+   },
+   "data": "DDCDDDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 7,
+     "y": 0
+    }
+   },
+   "data": "DDBCDBDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 8,
+     "y": 0
+    }
+   },
+   "data": "DDCCDBBAB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 9,
+     "y": 0
+    }
+   },
+   "data": "ADBDADBAAA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 10,
+     "y": 0
+    }
+   },
+   "data": "BDBDDADBDCB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 11,
+     "y": 0
+    }
+   },
+   "data": "BDBDCDCCDCDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 12,
+     "y": 0
+    }
+   },
+   "data": "CBDBDCDACADAC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 13,
+     "y": 0
+    }
+   },
+   "data": "CDCCCBCBDBDDCC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 14,
+     "y": 0
+    }
+   },
+   "data": "CDBDCBCCBDCCCCB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 15,
+     "y": 0
+    }
+   },
+   "data": "DCBCCDDBCDDDCDCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 16,
+     "y": 0
+    }
+   },
+   "data": "DDCBBDBCADBDDDABC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 17,
+     "y": 0
+    }
+   },
+   "data": "DBDDBBCCCCCACBBCBB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 18,
+     "y": 0
+    }
+   },
+   "data": "DDBCDAABDDDCBDCDCCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 19,
+     "y": 0
+    }
+   },
+   "data": "AABDAADCBDDABDBCCDDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 20,
+     "y": 0
+    }
+   },
+   "data": "BDABDCCCBDABDCCADBCBD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 21,
+     "y": 0
+    }
+   },
+   "data": "BBDADDBCDCCAADBBACCBCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 22,
+     "y": 0
+    }
+   },
+   "data": "CDCDDDCDCCDACDDBDCDDDDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 23,
+     "y": 0
+    }
+   },
+   "data": "CDDADCBCDCDDDCDDCDCCCBDB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 24,
+     "y": 0
+    }
+   },
+   "data": "CCDCBDCDCADBDCDBCBCABDDBD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 25,
+     "y": 0
+    }
+   },
+   "data": "DCDCCCCDACDDDBBDDCCDDDCADC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 26,
+     "y": 0
+    }
+   },
+   "data": "DDCCCBACDCACDDADCCDBBCCBBDB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCCDBCDCCCDDCDAACDBCBBDDDBDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCDDCDDDADCDDDCDBAADBDBCDBDB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "ABADBDBCCCDBDCBBBDDDBAABCCDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDCADADBCDCBCBBDCDABDDBCCCDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDDBBDDCCBCCADDDADABCBCBBBCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CBCDADCDCDCBDCABCADDABBBCCCB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCACDDACBDDADDBDBDDBCDCDBDDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CADCDDCDCCCCDBDDCDCDCDDCCDCB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCDDBBADCCACBABDACDCDBCDDCCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCDCDADADCACDBDADCBDBDCDCCBC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DBDCACDDBBCBDCDCBBCBCDCBBDCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCDCCDDCDACDBDACABDABBDCDDDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "ACDBDCCACCCDABDDCBACCDCACBBC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BCBADADDCDCDDCCBDCCDDAABDCDB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BCBDDDDCDADCDCCCCCBACDDCBDCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCDDBCDCDBCDCDBCBDCDCDCADDBA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CBADDBBCCAADBCCADDBCCCDDCCCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CDBDBDCADCBADBDADDCDBDCCDCAC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDDCCCDCDCCCBCCACBBBBDBDBCCC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDCDBCCABADDCDDDCDDBDDDBDBBD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCCBDCCDDDBDBCDCCCADADDBCCBB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DBDDBDDACDDBCABCBDBDDCDCBDDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "ADCCAADCADDBBBDCDCBCCABDCCDA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BBDCDBCCDDBBBCACDCCADCBCBDDB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BBBCCADDCDCDCDDCCCCACBCADDBD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CDADBDCDDACBCBDDCBDCCCDDADDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CDDDBABCCDCDDBCCCCDCCBDCDCAD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCDCCCCBBDDCDDBAACACCDCDDBDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DBDDDBDDDCCACCBBDDDCDACDDDAD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCCDCCADCDDBDBDCCDDDCCBCCDDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DBCBDCDBDDBACDBBCCDADDDBCDCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DABDDCDCDADACDDBDDDCCDDDCCCB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "ACDDACBDACDBCADCBBCCCDCDCDBA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BBDCCBCCDDDCCDCADABCCABCCCDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDCDBCDBDDBDADDDCCDDBBCACDDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCDCDDDDDDDBADBDBBCDCDDACCBD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCBCDABDCBCDDDCDDCDCBACBCDDA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CDCBBDBDCDBAADDDBDCCDDBDCDBB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DBCBCCCDCDDBADCBDBADDBDADADD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDDDBCABCDCBBCDABCDBDDCCADBC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DBABCBCBCDDDBCADCABDBCDDBABC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDBBDCBBCDBCBDBDCCDCCDADABCC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "ACCADDDCDCDBDDBDDDDDCBDBDBDB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDDACDCADBCCDDBCCDCBCADCDBBD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDBDDBDDCBDBCCBDBDABCBDADDAC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CDBBDBBDCCCBDCBADDBBCBDDDACD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCDCCBBDCBCDDDDDDBBDBCBCCBAD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CBBDCCCCCCDDDCBCBDABBCDCCCBD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDBDDCDCADDCCBDCDCACABCDCCCC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDDABBACDCDDCDBDDDBACCBDAABC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DACDBABCCABDBBCDDBDDDDBDDCCC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCCCDDDCBBDBCBCBDABDBCBCCCCB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "ADBDADDCDDCBAADDDBDCBDBDDCCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDBBCBDCDDBCDDCDBADDADBDCADD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDAADBCCBCCDABCCACDBDDCBDCAA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CBBDADADDDDDBDBACBDBBCDDDCDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCDBDCDDCDCCCDBBBCACBCDDCCDA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CBCDCCDDDBBCCADDACBCDCBDCDDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCCCCCDDDDACDDCDACCCDAACDDBC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDDBCCBAAADBDAACCCCCACDCCDCA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DBBCBCDCCDDDDCCCDCCDDBDCBDCA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDBAADCCDBDDCDDCDBCBDDCDDADC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "ABBDDCBBACABDDCBBACDDCBDCCCD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BDCBDACCDDDDDDDBBDBBDBADBCCB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BBBBDBACDDCADCCDDCDACCCCDCDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CDCACDCDDDDCDCCBDCACDDDBBBCA",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CDDDCDABCCCDDDACDADBDBBDDACB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CAAAABCDDCCBCDDDDBCDCDBADCDB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DCCBDDBBBDADACDCBDDCDCDDCDDC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "validate": "TEXT",
+   "expected": ""
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "BBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "CCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  },
+  {
+   "startPoints": {
+    "A": {
+     "x": 0,
+     "y": 0
+    },
+    "B": {
+     "x": 27,
+     "y": 0
+    }
+   },
+   "data": "DDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+   "validate": "TEXT",
+   "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+  }
+ ]
+}
