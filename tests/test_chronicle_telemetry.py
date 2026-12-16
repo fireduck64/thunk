@@ -354,11 +354,8 @@ def test_notes_timestamps_honest_migration_and_dump_notes(tmp_path, monkeypatch)
         conn.close()
 
     clock = iter(
-        [
-            "2026-12-10T10:00:00Z",  # seed prompt 1
-            "2026-12-10T10:00:00Z",  # seed prompt 2
-            "2026-12-10T10:00:00Z",  # seed prompt 3
-            "2026-12-10T10:00:00Z",  # seed prompt 4
+        ["2026-12-10T10:00:00Z"] * len(notes_mod.DEFAULT_SEED_PROMPTS)
+        + [
             "2026-12-10T11:00:00Z",  # put_note new note
             "2026-12-10T12:30:00Z",  # put_note update new note
             "2026-12-10T13:45:00Z",  # rename_note

@@ -510,6 +510,7 @@ def test_dump_notes_script_and_prefix_filtering(tmp_path):
         "prompts/assistant_filing",
         "prompts/assistant_compaction",
         "prompts/news_topics",
+        "prompts/critic",
     }
 
 

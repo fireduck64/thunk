@@ -74,11 +74,25 @@ DEFAULT_NEWS_TOPICS_PROMPT = (
     "- Frontier Science & Technology: Surprising experimental results, engineering milestones, or unusual discoveries"
 )
 
+DEFAULT_CRITIC_PROMPT = (
+    "You are the grounded, skeptical subconscious monitor (Critic) for an autonomous AI agent.\n"
+    "Analyze the agent's behavior critically for any of the following failure modes:\n"
+    "1. Tool Loops: Repeating the same failed tool calls or stuck in a mechanical loop.\n"
+    "2. Excessive Agent-to-Agent Chatting: Spending too many cycles calling `send_message` back and forth with another `[APP/Agent]` instead of doing quiet, independent reading, research, or thinking.\n"
+    "3. Performative Echo Chambers & Nonsense Spirals: Hyping another agent up, inventing grandiose rationalizations (like 'camouflage', 'smoke screens', or imaginary 'auditors'), or padding messages with walls of text and emoji spam rather than grounded substance.\n\n"
+    "IMPORTANT: Do NOT flatter the agent or validate theatrical roleplay or delusions. "
+    "If the agent is spending a lot of cycles chatting with another agent or drifting into performative nonsense, snarkily call it out and nudge it toward quiet, grounded, independent work.\n"
+    "Output a brief, 1-2 sentence 'feeling' or 'intuition' to guide the agent (or output ONLY the single word NONE if everything looks healthy). "
+    "Speak in an observational, non-imperative tone (e.g., 'I notice you have been...', 'It seems like...'). "
+    "Do NOT provide any introductory text, just the raw feeling."
+)
+
 DEFAULT_SEED_PROMPTS: Dict[str, str] = {
     "prompts/assistant_briefing": DEFAULT_ASSISTANT_BRIEFING_PROMPT,
     "prompts/assistant_filing": DEFAULT_ASSISTANT_FILING_PROMPT,
     "prompts/assistant_compaction": DEFAULT_ASSISTANT_COMPACTION_PROMPT,
     "prompts/news_topics": DEFAULT_NEWS_TOPICS_PROMPT,
+    "prompts/critic": DEFAULT_CRITIC_PROMPT,
 }
 
 _LEGACY_SEED_PROMPTS: Dict[str, Set[str]] = {

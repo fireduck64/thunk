@@ -81,6 +81,92 @@ async def test_critic_preserves_agent_last_usage_and_keeps_thinking_on():
     assert agent.last_finish_reason == "tool_calls"
 
 
+@pytest.mark.asyncio
+async def test_critic_uses_agent_editable_prompts_critic_note_and_protects_reset(tmp_path):
+    """
+    Verifies:
+    - StructuredNotesComponent seeds 'prompts/critic' with DEFAULT_CRITIC_PROMPT and resets on delete/rename.
+    - CriticComponent mentions 'prompts/critic' in its system prompt addition.
+    - Agent edits to 'prompts/critic' via put_note immediately govern CriticComponent._evaluate_progress(),
+      automatically appending <transcript>...</transcript> (or substituting {transcript}),
+      while preserving agent.last_reasoning and agent.debug_stream.
+    """
+    from types import SimpleNamespace
+    from openai.types.chat.chat_completion_chunk import ChoiceDelta
+    from src.components.notes import DEFAULT_CRITIC_PROMPT, StructuredNotesComponent
+    from src.core.agent import AgentCore
+
+    notes_db = str(tmp_path / "critic_notes.db")
+    notes = StructuredNotesComponent(db_path=notes_db)
+    assert notes.get_note("prompts/critic") == DEFAULT_CRITIC_PROMPT
+
+    agent = AgentCore(thread_id="mind", provider="openai", model_name="qwen4:latest")
+    agent.debug_stream = True
+    agent.last_reasoning = "Prior main-turn reasoning that must not be clobbered."
+    critic = CriticComponent(frequency=1)
+    agent.register_component(notes)
+    agent.register_component(critic)
+
+    assert "prompts/critic" in critic.get_system_prompt_addition()
+
+    # Agent tunes its own critic prompt!
+    custom_critic = (
+        "You are my jazz-age aesthetic conscience. Only warn me if I become boring or repetitive. "
+        "Otherwise output NONE."
+    )
+    notes.put_note("prompts/critic", custom_critic)
+    assert notes.get_note("prompts/critic") == custom_critic
+
+    agent.messages = [
+        {"role": "system", "content": "Sys"},
+        {"role": "user", "content": "Exploring cosmic voids and toaster entropy."},
+    ]
+
+    sent_prompts = []
+
+    async def mock_create(**kwargs):
+        sent_prompts.append(kwargs["messages"][0]["content"])
+
+        async def _gen():
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=ChoiceDelta.model_validate({"reasoning": "Critic private thought"}),
+                        finish_reason=None,
+                    )
+                ],
+                usage=None,
+            )
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=ChoiceDelta.model_validate({"content": "I notice a delightful creative momentum."}),
+                        finish_reason="stop",
+                    )
+                ],
+                usage={"prompt_tokens": 300, "completion_tokens": 12},
+            )
+
+        return _gen()
+
+    agent.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=mock_create)))
+
+    await critic._evaluate_progress()
+
+    assert len(sent_prompts) == 1
+    assert "jazz-age aesthetic conscience" in sent_prompts[0]
+    assert "<transcript>\n[USER]: Exploring cosmic voids and toaster entropy.\n\n</transcript>" in sent_prompts[0]
+    assert agent.messages[-1]["content"] == "[Internal Feeling]: I notice a delightful creative momentum."
+    # Main-turn reasoning and debug_stream preserved intact
+    assert agent.last_reasoning == "Prior main-turn reasoning that must not be clobbered."
+    assert agent.debug_stream is True
+
+    # Deleting 'prompts/critic' resets it back to DEFAULT_CRITIC_PROMPT
+    reset_msg = notes.delete_note("prompts/critic")
+    assert "reset to factory defaults" in reset_msg
+    assert notes.get_note("prompts/critic") == DEFAULT_CRITIC_PROMPT
+
+
 def test_task_queue_ids_and_delete():
     """Verifies TaskQueueComponent includes task IDs in list_tasks and supports delete_task(task_id)."""
     db_path = load_config()["tasks"]["db_path"]
