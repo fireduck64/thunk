@@ -50,9 +50,9 @@ async def test_cold_start_vacuum_filling_and_steady_state_fetch():
     sa = SpreadingActivationComponent(layer_1_pool_size=32, layer_0_promotion_count=8)
     assert sa.compute_fetch_count() == 40
 
-    # Fill 32 items on turn 1
+    # Fill 32 items on turn 1 (all scores >= min_similarity=0.65)
     initial_batch = [
-        {"id": f"mem-{i}", "content": f"Memory content {i}", "metadata": {}, "score": 0.9 - (i * 0.01)}
+        {"id": f"mem-{i}", "content": f"Memory content {i}", "metadata": {}, "score": 0.95 - (i * 0.005)}
         for i in range(40)
     ]
     second_batch = [
@@ -651,6 +651,72 @@ async def test_filter_recall_synthesis_drops_incoming_self_echo_and_pseudo_none(
     sa.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=mock_create)))
     out = await sa._synthesize_memories(incoming, raw_memories)
     assert out == ""
+
+
+@pytest.mark.asyncio
+async def test_spreading_activation_burst_resilience_skips_low_similarity_noise():
+    """
+    Verifies high-rate random disruption resilience:
+    - Qdrant matches below `min_similarity` (default 0.65) are ignored during Layer-1 intake.
+    - When a burst of unrelated disruptions arrives with zero matches >= `min_similarity`,
+      existing Layer-1 working items do NOT age, do NOT lose hits via refractory cooldown,
+      and do NOT trigger unnecessary helper LLM synthesis calls.
+    """
+    sa = SpreadingActivationComponent(
+        layer_1_pool_size=8,
+        layer_0_promotion_count=1,
+        min_similarity=0.65,
+        persist=False,
+        thread_id="social",
+    )
+
+    synth_calls = []
+
+    async def mock_synth(msg: str, raw: str) -> str:
+        synth_calls.append((msg, raw))
+        return "- Recalled active lensing thread."
+
+    sa._synthesize_memories = mock_synth
+
+    # Turn 1: Meaningful message hits 2 memories >= 0.65 and 1 low-score hub (0.58 < 0.65)
+    turn1_hits = [
+        {"id": "uuid-active-1", "content": "RXJ1131 oblate lens model", "metadata": {}, "score": 0.84},
+        {"id": "uuid-active-2", "content": "Abell 2744 quadrupole residual", "metadata": {}, "score": 0.72},
+        {"id": "uuid-noise-hub", "content": "Generic DCC3 summary", "metadata": {}, "score": 0.58},
+    ]
+    # Burst of 5 random disruptions with only low-similarity hits (< 0.65)
+    noise_batches = [
+        [{"id": "uuid-noise-hub", "content": "Generic DCC3 summary", "metadata": {}, "score": 0.61}]
+        for _ in range(5)
+    ]
+    # Turn 7: Follow-up on RXJ1131 reinforces uuid-active-1 to hits=2
+    turn7_hits = [
+        {"id": "uuid-active-1", "content": "RXJ1131 oblate lens model", "metadata": {}, "score": 0.86},
+    ]
+
+    sa.internal_memory_components = [DummyVectorMemory(batches=[turn1_hits] + noise_batches + [turn7_hits])]
+
+    await sa.on_event("before_user_message_added", {"content": "Check RXJ1131 and Abell 2744 residuals"})
+    assert set(sa.layer_1_pool.keys()) == {"uuid-active-1", "uuid-active-2"}
+    assert "uuid-noise-hub" not in sa.layer_1_pool
+    assert len(synth_calls) == 1
+
+    # Fire 5 unrelated high-rate disruptions in a row
+    for i in range(5):
+        p = {"content": f"[Via MQTT | System] Random disruption #{i}"}
+        await sa.on_event("before_user_message_added", p)
+        assert p["content"] == f"[Via MQTT | System] Random disruption #{i}"
+
+    # Pool did NOT age during the 5 low-similarity disruptions, and 0 extra LLM synthesis calls ran!
+    assert len(synth_calls) == 1
+    assert sa.layer_1_pool["uuid-active-1"].age == 0
+    assert sa.layer_1_pool["uuid-active-2"].age == 0
+
+    # Follow-up message ages pool by 1 and reinforces uuid-active-1 normally
+    await sa.on_event("before_user_message_added", {"content": "Back to RXJ1131 kinematics"})
+    assert len(synth_calls) == 2
+    assert sa.layer_1_pool["uuid-active-2"].age == 1
+
 
 
 

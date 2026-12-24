@@ -36,6 +36,7 @@ top_k = 8
 max_output_tokens = 2048
 layer_1_pool_size = 32                # Maximum number of memories held in the stateful Layer-1 working pool
 layer_0_promotion_count = 8           # Number of candidates promoted from Layer-1 to synthesis on each turn
+min_similarity = 0.65                 # Minimum Qdrant cosine similarity required to enter/age Layer-1 (absorbs unrelated bursts)
 
 [critic]
 frequency = 16
@@ -48,6 +49,7 @@ api_base = ""                         # Falls back to [subconscious].api_url or 
 api_key = ""                          # Falls back to [subconscious].api_key or [llm].api_key if empty
 model = "gemma4:e2b"                  # Falls back to [subconscious].model_name or [llm].model_name if empty
 max_candidate_notes = 10
+max_directory_dossiers = 36           # O(1) cap on pre-ranked 'assistant/*' dossiers sent into Pass 1 & filing prompts
 max_briefing_tokens = 1536
 max_note_chars = 2000
 compaction_tool_interval = 20

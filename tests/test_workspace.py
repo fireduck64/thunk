@@ -368,4 +368,40 @@ def test_workspace_shared_mount_routing(tmp_path):
     assert len(agent.pending_tool_images) == 1
 
 
+def test_workspace_redundant_leading_workspace_prefix_normalization(tmp_path):
+    """
+    Verifies write_workspace_file, read_workspace_file, and list_workspace_files strip a redundant
+    leading 'workspace/' prefix so agents don't accidentally create or miss '/home/agent/workspace/workspace/...'.
+    """
+    ws_dir = tmp_path / "workspace"
+    shared_dir = tmp_path / "shared_ws"
+    mind_dir = tmp_path / "mind_ro"
+    live_db = tmp_path / "memory.db"
+
+    comp = WorkspaceComponent(
+        workspace_dir=str(ws_dir),
+        shared_workspace_dir=str(shared_dir),
+        mind_ro_dir=str(mind_dir),
+        live_db_path=str(live_db),
+    )
+
+    # Writing 'workspace/broken.git/model.py' lands at '<ws_dir>/broken.git/model.py', NOT '<ws_dir>/workspace/...'
+    w_res = comp.write_workspace_file("workspace/broken.git/model.py", "x = 42\n")
+    assert "Success" in w_res
+    assert (ws_dir / "broken.git" / "model.py").exists()
+    assert not (ws_dir / "workspace").exists()
+
+    # Reading & listing with or without redundant 'workspace/' prefix finds the exact same file
+    assert comp.read_workspace_file("workspace/broken.git/model.py") == "x = 42\n"
+    assert comp.read_workspace_file("broken.git/model.py") == "x = 42\n"
+    assert "[FILE] model.py" in comp.list_workspace_files("workspace/broken.git")
+    assert "[DIR]  broken.git" in comp.list_workspace_files("workspace")
+
+    # 'workspace/shared/...' also routes cleanly to shared_workspace_dir
+    comp.write_workspace_file("workspace/shared/receipt.txt", "sha256 ok")
+    assert (shared_dir / "receipt.txt").read_text(encoding="utf-8") == "sha256 ok"
+    assert comp.read_workspace_file("workspace/shared/receipt.txt") == "sha256 ok"
+
+
+
 

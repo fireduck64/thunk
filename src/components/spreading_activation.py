@@ -40,6 +40,7 @@ class SpreadingActivationComponent(BaseComponent):
         self,
         layer_1_pool_size: int = None,
         layer_0_promotion_count: int = None,
+        min_similarity: float = None,
         db_path: str = None,
         persist: bool = True,
         thread_id: str = "main",
@@ -71,6 +72,13 @@ class SpreadingActivationComponent(BaseComponent):
         else:
             self.layer_0_promotion_count = int(
                 sa_cfg.get("layer_0_promotion_count", sub_cfg.get("layer_0_promotion_count", 8))
+            )
+
+        if min_similarity is not None:
+            self.min_similarity = float(min_similarity)
+        else:
+            self.min_similarity = float(
+                sa_cfg.get("min_similarity", sub_cfg.get("min_similarity", 0.65))
             )
 
         self.db_path = (
@@ -489,6 +497,20 @@ class SpreadingActivationComponent(BaseComponent):
 
         return matches
 
+    def _filter_matches_by_similarity(self, matches: List[Any]) -> List[Any]:
+        """Filters Layer-2 matches against self.min_similarity so low-score noise bursts cannot pollute or churn Layer-1."""
+        if self.min_similarity <= 0.0:
+            return list(matches or [])
+        qualified: List[Any] = []
+        for match in matches or []:
+            if isinstance(match, dict):
+                score = float(match.get("score", match.get("last_similarity", 0.0)))
+            else:
+                score = float(getattr(match, "score", getattr(match, "last_similarity", 0.0)))
+            if score >= self.min_similarity:
+                qualified.append(match)
+        return qualified
+
     async def on_event(self, event_name: str, payload: Dict[str, Any]) -> None:
         if event_name == "agent_started":
             self.internal_memory_components = []
@@ -498,7 +520,7 @@ class SpreadingActivationComponent(BaseComponent):
                         self.internal_memory_components.append(comp)
             print(
                 f"[SpreadingActivation:{self.thread_id}] Wired up to {len(self.internal_memory_components)} internal memory stores "
-                f"(model: {self.model_name}, pool_size: {self.layer_1_pool_size}, promotion_count: {self.layer_0_promotion_count})."
+                f"(model: {self.model_name}, pool_size: {self.layer_1_pool_size}, promotion_count: {self.layer_0_promotion_count}, min_sim: {self.min_similarity})."
             )
 
         elif event_name == "before_user_message_added":
@@ -524,10 +546,7 @@ class SpreadingActivationComponent(BaseComponent):
                 model=self.model_name,
                 exec_location=exec_loc,
             ) as span:
-                # 1. Age Existing Pool
-                self._age_pool()
-
-                # 2. Dynamic Intake (Fetch from Layer-2 Qdrant DB)
+                # 1. Dynamic Intake (Fetch from Layer-2 Qdrant DB)
                 fetch_count = self.compute_fetch_count()
                 print(
                     f"[SpreadingActivation:{thread_id}] Pool size={len(self.layer_1_pool)}/{self.layer_1_pool_size}; "
@@ -535,11 +554,20 @@ class SpreadingActivationComponent(BaseComponent):
                 )
                 with span.subtimer("db_lookup_ms"):
                     matches = await self._fetch_matches(original_text, fetch_count)
+                qualified_matches = self._filter_matches_by_similarity(matches)
                 span.inc("db_lookup", len(self.internal_memory_components))
-                span.inc("db_lookup_records", len(matches))
+                span.inc("db_lookup_records", len(qualified_matches))
+
+                if not qualified_matches:
+                    span.inc("low_similarity_skipped", 1)
+                    return
+
+                # 2. Age Existing Pool (only when an associative hit >= min_similarity occurs,
+                # so high-rate bursts of unrelated disruptions do not flush active Layer-1 themes)
+                self._age_pool()
 
                 # 3. Merge & Reinforce (Spreading Activation)
-                self._merge_and_reinforce(matches)
+                self._merge_and_reinforce(qualified_matches)
 
                 # 4. Competitive Eviction (Keep Pool at layer_1_pool_size)
                 self._evict_pool()

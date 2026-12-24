@@ -48,6 +48,21 @@ _BRIEFING_STOPWORDS: Set[str] = {
 }
 
 
+_BRIEFING_CANDIDATE_HEADER_RE = re.compile(
+    r"^---\s*(?:Note:|\[Semantic Memory Fallback\]).*?---\s*$",
+    flags=re.MULTILINE | re.IGNORECASE,
+)
+
+_PSEUDO_NONE_BRIEFING_RE = re.compile(
+    r"^(?:there\s+(?:are|is|were|was)\s+|i\s+found\s+)?(?:"
+    r"no\s+(?:new\s+|missing\s+|additional\s+|relevant\s+|concrete\s+|specific\s+)*"
+    r"(?:people|terms|projects|history|dossiers|context|background|facts|information|items)\b.*"
+    r"|nothing\s+(?:genuinely\s+)?(?:new|missing|additional|relevant)\b.*"
+    r")$",
+    flags=re.IGNORECASE,
+)
+
+
 class ExecutiveAssistantComponent(BaseComponent):
     """
     Automated Chief of Staff / Filing Clerk component.
@@ -69,6 +84,7 @@ class ExecutiveAssistantComponent(BaseComponent):
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         max_candidate_notes: Optional[int] = None,
+        max_directory_dossiers: Optional[int] = None,
         max_briefing_tokens: Optional[int] = None,
         max_note_chars: Optional[int] = None,
         compaction_tool_interval: Optional[int] = None,
@@ -131,6 +147,11 @@ class ExecutiveAssistantComponent(BaseComponent):
             max_candidate_notes
             if max_candidate_notes is not None
             else ea_cfg.get("max_candidate_notes", 10)
+        )
+        self.max_directory_dossiers = int(
+            max_directory_dossiers
+            if max_directory_dossiers is not None
+            else ea_cfg.get("max_directory_dossiers", 36)
         )
         self.max_briefing_tokens = int(
             max_briefing_tokens
@@ -306,7 +327,18 @@ class ExecutiveAssistantComponent(BaseComponent):
         return False
 
     @staticmethod
-    def _is_none_briefing(text: str) -> bool:
+    def _is_pseudo_none_line(line: str) -> bool:
+        line_norm = re.sub(r"^[\s\*_`#\-\d.)]+|[\s\*_`.\-:!]+$", "", line or "").strip()
+        if not line_norm:
+            return True
+        if line_norm.upper() in ("NONE", "PASS", "N/A", "NULL"):
+            return True
+        if len(line_norm) <= 200 and _PSEUDO_NONE_BRIEFING_RE.match(line_norm):
+            return True
+        return False
+
+    @classmethod
+    def _is_none_briefing(cls, text: str) -> bool:
         clean = (text or "").strip()
         if not clean:
             return True
@@ -315,11 +347,148 @@ class ExecutiveAssistantComponent(BaseComponent):
             return True
         if re.match(r"^NONE\b[\s.:\-—]", clean, flags=re.IGNORECASE):
             return True
-        for line in clean.splitlines():
+        non_empty_lines = [ln for ln in clean.splitlines() if ln.strip()]
+        for line in non_empty_lines:
             line_norm = re.sub(r"^[\s\*_`#\-]+|[\s\*_`.\-:!]+$", "", line)
             if line_norm.upper() == "NONE":
                 return True
+        if non_empty_lines and all(cls._is_pseudo_none_line(ln) for ln in non_empty_lines):
+            return True
         return False
+
+    def _filter_grounded_briefing_items(
+        self,
+        body: str,
+        incoming_event: str,
+        candidates_section: str,
+    ) -> List[str]:
+        """
+        Deterministically removes Pass-2 briefing bullets that:
+        1. Are chatty pseudo-NONE lines ('* No new people, terms, projects, or history were found...'), or
+        2. Merely restate/paraphrase `incoming_event` without contributing net-new tokens grounded in `candidates_section`.
+        """
+        raw_items = self._split_briefing_items(body)
+        if not raw_items:
+            return []
+
+        stripped_candidates = _BRIEFING_CANDIDATE_HEADER_RE.sub("", candidates_section or "")
+        incoming_tokens = self._content_tokens(incoming_event)
+        candidate_tokens = self._content_tokens(stripped_candidates)
+        candidate_only_tokens = candidate_tokens - incoming_tokens
+
+        grounded: List[str] = []
+        for item in raw_items:
+            item_body = re.sub(r"^(?:[-*+•]|\d+[.)])\s+", "", item.strip()).strip()
+            if self._is_pseudo_none_line(item_body):
+                continue
+            item_tokens = self._content_tokens(item_body)
+            if not item_tokens:
+                continue
+
+            if candidate_tokens:
+                novel_from_candidates = len(item_tokens & candidate_only_tokens)
+                if novel_from_candidates == 0:
+                    continue
+                incoming_overlap = len(item_tokens & incoming_tokens) / len(item_tokens)
+                if incoming_overlap >= 0.65 and novel_from_candidates < 2:
+                    continue
+
+            grounded.append(item)
+        return grounded
+
+    def _shortlist_assistant_dossiers(
+        self,
+        assistant_notes: List[Dict[str, Any]],
+        target_text: str,
+    ) -> List[Dict[str, Any]]:
+        """
+        Bounds Pass-1 and Filing dossier directories to O(1) (`self.max_directory_dossiers`)
+        without deleting any notes from `notes.db`. Combines FTS5/keyword/slug matches against
+        `target_text` with the most recently updated dossiers for active continuity.
+        """
+        if self.max_directory_dossiers <= 0 or len(assistant_notes) <= self.max_directory_dossiers:
+            return assistant_notes
+
+        cap = self.max_directory_dossiers
+        recent_cap = min(8, max(4, cap // 4))
+
+        target_low = (target_text or "").lower()
+        target_tokens = self._content_tokens(target_text)
+
+        fts_bonus: Dict[str, float] = {}
+        if self.notes_comp is not None and hasattr(self.notes_comp, "search_notes_structured") and target_low.strip():
+            try:
+                fts_hits = self.notes_comp.search_notes_structured(
+                    (target_text or "")[:400],
+                    limit=min(24, cap),
+                    exclude_prefixes=("prompts/",),
+                )
+                for idx, hit in enumerate(fts_hits or []):
+                    hk = str(hit.get("key") or "")
+                    if hk.startswith("assistant/"):
+                        fts_bonus[hk] = max(fts_bonus.get(hk, 0.0), 12.0 - idx * 0.4)
+            except Exception:
+                pass
+
+        # 1. Always reserve a small slice for the most recently updated dossiers (active projects/peers)
+        with_ts = sorted(
+            assistant_notes,
+            key=lambda n: (str(n.get("updated_at") or n.get("created_at") or ""), n["key"]),
+            reverse=True,
+        )
+        recent_keys = {n["key"] for n in with_ts[:recent_cap]}
+
+        # 2. Score every dossier by slug/key/summary/content overlap + FTS5 bonus
+        scored: List[Tuple[float, str, str, Dict[str, Any]]] = []
+        for n in assistant_notes:
+            key = n["key"]
+            key_low = key.lower()
+            slug = key_low[len("assistant/"):] if key_low.startswith("assistant/") else key_low
+            leaf = slug.rsplit("/", 1)[-1]
+            summary_low = str(n.get("summary") or "").lower()
+            content_low = str(n.get("content") or "")[:1500].lower()
+
+            score = fts_bonus.get(key, 0.0)
+            if len(leaf) >= 3 and leaf in target_low:
+                score += 10.0
+            for tok in target_tokens:
+                if tok in slug:
+                    score += 4.0
+                if tok in summary_low:
+                    score += 2.0
+                elif tok in content_low:
+                    score += 0.75
+            if score > 0 and key_low.startswith("assistant/people/"):
+                score += 1.0
+
+            recency_ts = str(n.get("updated_at") or n.get("created_at") or "")
+            scored.append((score, recency_ts, key, n))
+
+        scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+        selected_by_key: Dict[str, Dict[str, Any]] = {}
+        # Fill top relevance matches first (leaving room for recent_keys)
+        relevance_budget = max(1, cap - len(recent_keys))
+        for score, _, key, note in scored:
+            if key in selected_by_key:
+                continue
+            if len(selected_by_key) < relevance_budget or score > 0:
+                selected_by_key[key] = note
+            if len(selected_by_key) >= cap - len(recent_keys):
+                break
+
+        # Add recent dossiers for continuity, then top remaining if under cap
+        for n in with_ts[:recent_cap]:
+            if len(selected_by_key) >= cap:
+                break
+            selected_by_key.setdefault(n["key"], n)
+
+        for _, _, key, note in scored:
+            if len(selected_by_key) >= cap:
+                break
+            selected_by_key.setdefault(key, note)
+
+        return [selected_by_key[k] for k in sorted(selected_by_key.keys())]
 
     @staticmethod
     def _split_briefing_items(body: str) -> List[str]:
@@ -546,6 +715,7 @@ class ExecutiveAssistantComponent(BaseComponent):
         assistant_notes: List[Dict[str, str]],
         searchable_notes: Optional[List[Dict[str, str]]] = None,
         recent_briefings_str: str = "",
+        all_assistant_notes: Optional[List[Dict[str, str]]] = None,
     ) -> Tuple[List[str], List[str]]:
         """
         Pass 1 of Pre-Turn Briefing: Gap Detection & Query Generation (~1k-2k prompt tokens).
@@ -617,7 +787,7 @@ class ExecutiveAssistantComponent(BaseComponent):
                     parsed = None
 
         assistant_lookup: Dict[str, str] = {}
-        for n in assistant_notes:
+        for n in all_assistant_notes or assistant_notes:
             k = n["key"]
             k_low = k.lower()
             assistant_lookup[k_low] = k
@@ -1172,12 +1342,16 @@ class ExecutiveAssistantComponent(BaseComponent):
         active_context_str = f"Core Summary:\n{core_summary}\n\nRecent Messages:\n{recent_messages_str}"
         recent_briefings_str = self._format_recent_briefings()
 
+        shortlisted_assistant_notes = self._shortlist_assistant_dossiers(
+            assistant_notes, incoming_event
+        )
         selected_assistant_keys, selected_queries = await self._select_briefing_targets(
             incoming_event=incoming_event,
             active_context_str=active_context_str,
-            assistant_notes=assistant_notes,
+            assistant_notes=shortlisted_assistant_notes,
             searchable_notes=searchable_notes,
             recent_briefings_str=recent_briefings_str,
+            all_assistant_notes=assistant_notes,
         )
 
         fts5_hit_keys: List[str] = []
@@ -1337,7 +1511,15 @@ class ExecutiveAssistantComponent(BaseComponent):
             self._write_audit_record(audit_record)
             return
 
-        novel_items = self._filter_novel_briefing_items(cleaned)
+        grounded_items = self._filter_grounded_briefing_items(
+            cleaned, incoming_event, candidates_section
+        )
+        if not grounded_items:
+            self._record_turn_briefing(keys=[], items=[])
+            self._write_audit_record(audit_record)
+            return
+
+        novel_items = self._filter_novel_briefing_items("\n".join(grounded_items))
         if not novel_items:
             audit_record["dedup_suppressed"] = True
             self._record_turn_briefing(keys=[], items=[])
@@ -1472,20 +1654,23 @@ class ExecutiveAssistantComponent(BaseComponent):
 
         all_notes = self.notes_comp.get_all_notes()
         assistant_notes = [n for n in all_notes if n["key"].startswith("assistant/")]
+        shortlisted_filing = self._shortlist_assistant_dossiers(
+            assistant_notes, transcript_text
+        )
 
         matched_existing: List[Dict[str, str]] = []
         if assistant_notes:
             matched_keys = await self._select_relevant_note_keys(
                 context_text=transcript_text,
-                candidate_notes=assistant_notes,
+                candidate_notes=shortlisted_filing,
                 purpose="filing",
             )
             assistant_by_key = {n["key"]: n for n in assistant_notes}
             matched_existing = [assistant_by_key[k] for k in matched_keys if k in assistant_by_key]
 
         index_section = (
-            "\n".join(f"- {n['key']}: {n['summary']}" for n in assistant_notes)
-            if assistant_notes
+            "\n".join(f"- {n['key']}: {n['summary']}" for n in shortlisted_filing)
+            if shortlisted_filing
             else "(No 'assistant/*' notes exist yet)"
         )
         matched_section = (

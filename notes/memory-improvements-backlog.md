@@ -14,6 +14,10 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 - **Fixed Subconscious Recall Self-Echo, Made Recall Transient on Wire, & Archived `context_injections` in `memory.db` (Dec 23):**
   - Added deterministic post-synthesis echo & pseudo-`NONE` filtering (`filter_recall_synthesis`) in `SubconsciousRecallComponent` and `SpreadingActivationComponent` so `gemma4:e2b` stops summarizing `<incoming_message>` back as a "recalled memory".
   - Moved `[Subconscious Recall]` to a transient `_transient_recall` tail injection (preserving KV prefix cache affinity and eliminating multi-turn working-memory bloat) while archiving all transient turn injections (`subconscious_recall`, `worldview`, `assistant_briefing`) to an append-only `context_injections` table in `memory.db` linked by `archival_log_id`.
+- **High-Rate Disruption Resilience for `ExecutiveAssistant` & `SpreadingActivation` + Workspace Path Hygiene (Dec 23):**
+  - Bounded `ExecutiveAssistantComponent` Pass-1 and Filing dossier directories to $O(1)$ (`max_directory_dossiers = 36`, combining FTS5/slug/keyword relevance + recent dossiers without deleting any notes from `notes.db`), and added Pass-2 anti-echo + chatty pseudo-`NONE` filtering (`_filter_grounded_briefing_items`).
+  - Added `min_similarity = 0.65` intake floor and conditional pool aging in `SpreadingActivationComponent` so bursts of low-similarity disruptions don't churn `layer_1_pool` or burn helper LLM calls.
+  - Normalized redundant leading `workspace/` prefixes in `WorkspaceComponent` file resolution (`write_workspace_file`, `read_workspace_file`, `list_workspace_files`, `view_workspace_image`).
 
 ### Open: Briefings that restate the Incoming Event
 - ~20–26% of injected briefings are bullets like "The Incoming Event reports that…". They are new text every turn, so they pass the recent-briefing filter, but add nothing the agent can't already see. `gemma4:e2b` ignores prompt instructions not to do this.
@@ -43,19 +47,8 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 2. Remaining Subconscious & Executive Assistant Tuning (Dec 23 Audit)
-- **Automated System Broadcasts (`NVR:` & `clock notification`):**
-  - Over half of `social` incoming messages are `[Via MQTT | System] NVR:` motion alerts plus Discordian `clock notification` broadcasts, churning `social`'s Layer-1 pool and running two-pass EA helper calls on every camera ping.
-  - **Proposed Fix:** Gate/fast-path automated MQTT system broadcasts out of Spreading Activation pool aging/synthesis and two-pass EA briefings.
-- **Executive Assistant Dossier Sprawl (`300+` `assistant/*` notes -> `14k–20k` Pass-1 prompt tokens):**
-  - **Proposed Fix:** Pre-filter the `assistant/*` directory via FTS5/keywords + top-recent dossiers (~30–40 candidates instead of dumping all 300+ notes every turn), filter Pass-2 briefing bullets that parrot `incoming_event` or output chatty pseudo-`NONE` sentences, and tighten `StructuredNotesComponent.execute_search()` fallback scoring so long notes do not win purely by word-count surface area.
-
----
-
-### 3. Workspace Path Normalization & Reference Repo Hygiene
-- **Problem:**
-  - ~25% of `workspace` tool calls return non-zero exit codes. Agents frequently call `write_workspace_file("workspace/foo.py")`, creating `/home/agent/workspace/workspace/foo.py`, and then fail when running `python3 foo.py` in `/home/agent/workspace`.
-  - Read-only reference clones like `everybody-codes-data.git` contain `.git` directories pointing to GitHub (`wimglenn/everybody-codes-data.git`), luring agents into committing/pushing there when searching `find . -name ".git"`.
-- **Proposed Fix:**
-  - Normalize/strip redundant leading `workspace/` or `/home/agent/workspace/` prefixes in `WorkspaceComponent` file path resolution.
-  - Strip or rename `.git` inside read-only reference clones so `broken.git` is unambiguously the only Git repo in `/home/agent/workspace`.
+### 2. Remaining Notes Search & Reference Repo Hygiene
+- **Note Length Surface-Area Bias (`StructuredNotesComponent.execute_search()`):**
+  - `StructuredNotesComponent.execute_search()` falls back to a token count scan (`+1.0` per query word found in `value`), mildly favoring very long 20k+ char book notes over short targeted notes.
+- **Reference Repo `.git` Hygiene in Workspace:**
+  - Read-only reference clones like `everybody-codes-data.git` contain `.git` directories pointing to GitHub (`wimglenn/everybody-codes-data.git`), occasionally luring agents when searching `find . -name ".git"`. Consider stripping/renaming `.git` inside read-only reference clones if needed.

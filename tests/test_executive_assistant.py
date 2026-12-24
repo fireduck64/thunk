@@ -977,3 +977,115 @@ async def test_briefing_sliding_window_dedup_partial_novelty_and_trailing_none(t
         {"agent": agent, "thread_id": "social", "messages": [{"role": "user", "content": "Old message"}]},
     )
     assert list(assistant._recent_briefings) == window_before
+
+
+@pytest.mark.asyncio
+async def test_dossier_directory_o1_shortlist_and_pass2_anti_echo_and_pseudo_none(tmp_path):
+    """
+    12. Verifies high-rate disruption & large-corpus resilience in ExecutiveAssistantComponent:
+    - With 120 'assistant/*' dossiers in notes.db, Pass 1 and Filing shortlist at most `max_directory_dossiers`
+      (e.g. 16) matching/recent dossiers in the prompt while keeping all 120 notes intact in SQLite.
+    - Pass 2 drops incoming-event self-echo bullets and chatty pseudo-NONE lines
+      ('* No new people, terms, projects, or history were found missing from the context.')
+      while keeping bullets that contribute net-new facts from candidate dossiers.
+    """
+    notes_db = str(tmp_path / "notes_o1.db")
+    audit_path = str(tmp_path / "ea_o1.jsonl")
+    notes = StructuredNotesComponent(db_path=notes_db)
+
+    # Seed 120 unrelated historical audit dossiers + 2 relevant dossiers
+    for i in range(120):
+        notes.assistant_put_note(
+            f"assistant/topics/audit/archive_{i:03d}",
+            f"Historical audit archive #{i:03d}",
+            f"- Archived solver receipt #{i:03d} for legacy benchmark.",
+        )
+    notes.assistant_put_note(
+        "assistant/people/Stuffleupagus",
+        "Stuffleupagus: Peer workshop agent hashing GridOS suites.",
+        "- Runs independent verification scripts in his workshop and compares SHA-256 suite hashes.",
+    )
+    notes.assistant_put_note(
+        "assistant/projects/JetRover",
+        "Hiwonder JetRover Jetson robot hardware delivery.",
+        "- Hiwonder JetRover Jetson robot car arrived for physical SLAM experiments.",
+    )
+
+    agent = AgentCore(thread_id="social")
+    assistant = ExecutiveAssistantComponent(
+        enabled=True,
+        thread_id="social",
+        max_directory_dossiers=16,
+        audit_log_path=audit_path,
+        notes_comp=notes,
+    )
+    agent.register_component(notes)
+    agent.register_component(assistant)
+    await agent.event_bus.publish("agent_started", {"agent": agent})
+
+    seen_pass1_prompts = []
+    pass2_outputs = [
+        # Case A: pure incoming self-echo + chatty pseudo-NONE -> completely suppressed!
+        (
+            "* NVR detected a vehicle in the Crabshack Carport.\n"
+            "* No new people, terms, projects, or history were found missing from the context."
+        ),
+        # Case B: 1 incoming echo bullet + 1 grounded dossier bullet -> ONLY grounded bullet injected!
+        (
+            "* Stuffleupagus sent a message asking about the JetRover delivery.\n"
+            "* Hiwonder JetRover Jetson robot car arrived for physical SLAM experiments."
+        ),
+    ]
+
+    async def mock_llm(**kwargs):
+        sys_msg = kwargs["messages"][0]["content"]
+        user_msg = kwargs["messages"][1]["content"]
+        if "indexing assistant" in sys_msg:
+            seen_pass1_prompts.append(user_msg)
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            content='{"assistant_keys": ["assistant/people/Stuffleupagus", "assistant/projects/JetRover"], "queries": []}'
+                        )
+                    )
+                ]
+            )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=pass2_outputs.pop(0)))]
+        )
+
+    assistant.client.chat.completions.create = mock_llm
+
+    # Case A: Incoming disruption where Pass 2 echoes the alert + chatty pseudo-NONE -> nothing injected!
+    agent.messages = [
+        {"role": "system", "content": "Sys"},
+        {"role": "user", "content": "[Via MQTT | System] NVR detected a vehicle in the Crabshack Carport."},
+    ]
+    await agent.event_bus.publish("before_llm_call", {"agent": agent, "messages": agent.messages})
+    assert all(not m.get("_transient_briefing") for m in agent.messages)
+
+    # Verify Pass 1 directory was capped at 16 lines instead of dumping all 122 dossiers!
+    dir_section_a = seen_pass1_prompts[0].split("### Available 'assistant/*' Dossiers\n", 1)[1]
+    dir_lines_a = [ln for ln in dir_section_a.splitlines() if ln.startswith("- assistant/")]
+    assert len(dir_lines_a) == 16
+
+    # Case B: Incoming message mentioning Stuffleupagus & JetRover -> both shortlisted into the 16-item directory,
+    # echo bullet stripped, grounded SLAM bullet injected!
+    agent.messages.append(
+        {"role": "user", "content": "Stuffleupagus sent a message asking about the JetRover delivery."}
+    )
+    await agent.event_bus.publish("before_llm_call", {"agent": agent, "messages": agent.messages})
+    dir_section_b = seen_pass1_prompts[1].split("### Available 'assistant/*' Dossiers\n", 1)[1]
+    assert "assistant/people/Stuffleupagus" in dir_section_b
+    assert "assistant/projects/JetRover" in dir_section_b
+
+    assert agent.messages[-1].get("_transient_briefing") is True
+    injected_b = agent.messages[-1]["content"]
+    assert "physical SLAM experiments" in injected_b
+    assert "asking about the JetRover delivery" not in injected_b
+
+    # All 122 assistant/* dossiers remain untouched in notes.db
+    all_asst = [n for n in notes.get_all_notes() if n["key"].startswith("assistant/")]
+    assert len(all_asst) == 122
+

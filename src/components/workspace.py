@@ -21,6 +21,7 @@ This directory contains an automatically updated, read-only snapshot of your own
 
 ### 1. `memory.db` (Tiered, Subconscious & Belief Graph Memory)
 - `archival_log`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, content TEXT, timestamp DATETIME, thread_id TEXT, tool_calls TEXT, tool_call_id TEXT, name TEXT, reasoning TEXT, model TEXT)` — Complete chronological log of all messages, private model reasoning/thinking text, generating model names, and tool executions.
+- `context_injections`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME, thread_id TEXT, archival_log_id INTEGER, kind TEXT, content TEXT, metadata TEXT)` — Append-only archive of per-turn transient context blocks (`subconscious_recall`, `worldview`, `assistant_briefing`) linked to `archival_log.id`.
 - `core_summary`: `(id INTEGER PRIMARY KEY, summary TEXT, thread_id TEXT)` — Current active rolling core summary per thread.
 - `core_summary_history`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT, compacted_up_to_id INTEGER, timestamp DATETIME, thread_id TEXT)` — Historical log of every memory compaction and summary revision.
 - `memory_settings`: `(key TEXT PRIMARY KEY, value TEXT)` — Compaction and archivist state pointers (e.g., `last_compacted_id`, `belief_archivist_last_log_id`).
@@ -271,6 +272,10 @@ class WorkspaceComponent(BaseComponent):
         elif clean.startswith("/"):
             raise ValueError(f"Access denied: absolute path '{path}' is outside of workspace.")
 
+        # Normalize redundant leading 'workspace/' prefix (e.g. write_workspace_file('workspace/foo.py'))
+        if clean.startswith("workspace/") and clean[len("workspace/"):].strip("/"):
+            clean = clean[len("workspace/"):]
+
         norm_parts = os.path.normpath(clean).split(os.sep)
         if ".." in norm_parts:
             raise ValueError(f"Access denied: path traversal ('..') is not allowed in '{path}'.")
@@ -315,6 +320,11 @@ class WorkspaceComponent(BaseComponent):
             clean = clean[len(ws_prefix):].lstrip("/") or "."
         elif clean.startswith("/"):
             raise ValueError(f"Access denied: path '{path}' is outside of workspace and mind directories.")
+
+        # Normalize redundant leading 'workspace/' prefix unless a literal 'workspace/...' entry exists on disk
+        if base_dir == self.workspace_dir and (clean == "workspace" or clean.startswith("workspace/")):
+            if clean == "workspace" or not os.path.exists(os.path.join(self.workspace_dir, clean)):
+                clean = clean[len("workspace"):].lstrip("/") or "."
 
         norm_parts = os.path.normpath(clean).split(os.sep)
         if ".." in norm_parts:
