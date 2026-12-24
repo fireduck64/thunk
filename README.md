@@ -35,6 +35,8 @@ Thunk's architecture decouples agent cognition from capabilities through an even
 | Component | Responsibility | Key Tools / Actions |
 | :--- | :--- | :--- |
 | **`SubconsciousRecallComponent`** | Automatically performs semantic vector recall on incoming user messages and injects relevant context without polluting persistent transcripts. | Transparent context injection |
+| **`SpreadingActivationComponent`** | Stateful Layer-1 associative working pool (`layer_1_pool` in `memory.db`) backed exclusively by Layer-2 Qdrant semantic memory (`VectorMemoryComponent`), reinforcing cross-turn recurring hits via competitive eviction and refractory cooldown. | Stateful associative recall |
+| **`MemoryGardenerComponent`** | Background semantic deduplication daemon ("Clutter Merger") driven by `layer_1_pool` and rolling Qdrant scroll cursor, consolidating near-duplicate memories (`>= 0.985` fast path, `0.88..0.985` LLM lossless merge) and pruning dead/invalid pool IDs. | Homeostatic Qdrant deduplication |
 | **`ClockComponent`** | Injects current system time truncated to the hour to maximize `llama.cpp` / Ollama prefix cache hits. | System prompt time injection |
 | **`DirectivesComponent`** | Injects high-level directives (intellectual curiosity, knowledge curation, self-reliance, cross-thread synthesis). | Behavioral guidance prompt |
 | **`SystemComponent`** | Provides external communication, explicit or timed lifecycle suspension (`until`), and temporary Boost Mode switching onto a higher-performance model (`[boost]`). | `send_message`, `list_mqtt_agents`, `react_to_message`, `suspend_until_next_event`, `activate_boost_mode` |

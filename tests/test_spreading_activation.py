@@ -415,3 +415,173 @@ async def test_memory_gardener_notes_fts_and_garden_migrate(tmp_path):
     assert set(fake_q.tagged_ids) == {"delib-2", "delib-3"}
 
 
+@pytest.mark.asyncio
+async def test_spreading_activation_decouples_notes_and_gardener_evicts_invalid_or_deleted_ids(tmp_path):
+    """
+    Regression test for MemoryGardener 400 Bad Request wedge:
+    1. SpreadingActivationComponent wires exclusively to VectorMemoryComponent (ignoring StructuredNotesComponent).
+    2. Legacy 16-char 'notes_or_text' hashes in SQLite layer_1_pool are auto-purged on _load_pool_from_db().
+    3. VectorMemoryComponent.inspect_neighbors_by_id() rejects non-Qdrant point IDs without calling QdrantClient.retrieve(),
+       and MemoryGardenerComponent evicts both invalid IDs and deleted Qdrant UUIDs across threads instead of wedging on groomed_at=0.
+    """
+    import json
+    import uuid
+    from types import SimpleNamespace
+    from src.components.memory_gardener import MemoryGardenerComponent
+    from src.components.notes import StructuredNotesComponent
+    from src.components.vector_memory import VectorMemoryComponent, is_valid_qdrant_point_id
+
+    valid_uuid_1 = str(uuid.uuid4())
+    valid_uuid_deleted = str(uuid.uuid4())
+    bad_hex16 = "fe2b0aed7abb43e2"
+
+    assert is_valid_qdrant_point_id(valid_uuid_1) is True
+    assert is_valid_qdrant_point_id(42) is True
+    assert is_valid_qdrant_point_id("123456") is True
+    assert is_valid_qdrant_point_id(bad_hex16) is False
+    assert is_valid_qdrant_point_id("not-a-uuid") is False
+
+    db_path = str(tmp_path / "decouple_test.db")
+
+    # Seed SQLite layer_1_pool directly with a legacy 16-char note blob + valid UUIDs across mind & social
+    sa_seed = SpreadingActivationComponent(db_path=db_path, persist=True, thread_id="mind")
+    conn = sqlite3.connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO layer_1_pool (thread_id, id, content, metadata, hits, age, last_similarity, groomed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "mind",
+                    bad_hex16,
+                    "Note 'nvr/2026-11-28/carport':\n2026-11-28: Crabshack Carport detected a person",
+                    json.dumps({"source": "notes_or_text"}),
+                    3,
+                    0,
+                    0.5,
+                    0,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO layer_1_pool (thread_id, id, content, metadata, hits, age, last_similarity, groomed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "mind",
+                    valid_uuid_deleted,
+                    "Deleted ghost memory",
+                    json.dumps({"timestamp": "2026-12-01T00:00:00Z"}),
+                    2,
+                    0,
+                    0.8,
+                    0,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO layer_1_pool (thread_id, id, content, metadata, hits, age, last_similarity, groomed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "social",
+                    valid_uuid_deleted,
+                    "Deleted ghost memory in sibling thread",
+                    json.dumps({"timestamp": "2026-12-01T00:00:00Z"}),
+                    1,
+                    0,
+                    0.75,
+                    0,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO layer_1_pool (thread_id, id, content, metadata, hits, age, last_similarity, groomed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "mind",
+                    valid_uuid_1,
+                    "Surviving real Qdrant memory",
+                    json.dumps({"timestamp": "2026-12-20T00:00:00Z"}),
+                    1,
+                    0,
+                    0.9,
+                    0,
+                ),
+            )
+    finally:
+        conn.close()
+
+    # Reloading SpreadingActivationComponent purges the legacy 16-char note blob immediately from mind's pool & SQLite
+    sa_mind = SpreadingActivationComponent(db_path=db_path, persist=True, thread_id="mind")
+    assert bad_hex16 not in sa_mind.layer_1_pool
+    assert set(sa_mind.layer_1_pool.keys()) == {valid_uuid_deleted, valid_uuid_1}
+
+    # Verify agent_started wires ONLY VectorMemoryComponent, skipping StructuredNotesComponent
+    notes_comp = StructuredNotesComponent(db_path=str(tmp_path / "notes.db"))
+    vm = VectorMemoryComponent.__new__(VectorMemoryComponent)
+    vm.collection = "test_col"
+    retrieve_calls = []
+
+    class StrictQdrantClient:
+        def retrieve(self, collection_name, ids, with_payload=True, with_vectors=True):
+            for pid in ids:
+                # Real Qdrant throws 400 if handed a 16-char non-UUID hex hash
+                uuid.UUID(str(pid))
+                retrieve_calls.append(str(pid))
+            if str(ids[0]) == valid_uuid_1:
+                return [SimpleNamespace(id=valid_uuid_1, vector=[1.0, 0.0], payload={"text": "Surviving real Qdrant memory"})]
+            return []  # valid_uuid_deleted no longer exists in Qdrant
+
+        def search(self, collection_name, query_vector, limit=6, score_threshold=0.88):
+            return [SimpleNamespace(id=valid_uuid_1, score=1.0, payload={"text": "Surviving real Qdrant memory"})]
+
+        def set_payload(self, collection_name, payload, points):
+            for pid in points:
+                uuid.UUID(str(pid))
+
+    vm._client = StrictQdrantClient()
+
+    agent = AgentCore(thread_id="mind")
+    agent.register_component(sa_mind)
+    agent.register_component(notes_comp)
+    agent.register_component(vm)
+    await sa_mind.on_event("agent_started", {})
+    assert sa_mind.internal_memory_components == [vm]
+
+    # Even if an invalid ID sneaks into layer_1_pool at runtime, MemoryGardener purges it without calling Qdrant retrieve()
+    sa_mind.layer_1_pool["bad_runtime_id"] = Layer1Item(
+        id="bad_runtime_id",
+        content="Stray non-Qdrant item",
+        hits=5,
+        age=0,
+        last_similarity=0.99,
+    )
+
+    gardener = MemoryGardenerComponent(thread_id="mind", spreading_comp=sa_mind, vector_comp=vm)
+
+    # Pass 1: purges 'bad_runtime_id', inspects higher-priority 'valid_uuid_deleted', sees it missing from Qdrant,
+    # and evicts 'valid_uuid_deleted' from BOTH mind and social in SQLite!
+    res_deleted = await gardener.run_gardening_pass()
+    assert "bad_runtime_id" not in sa_mind.layer_1_pool
+    assert "bad_runtime_id" not in retrieve_calls
+    assert res_deleted == {"status": "evicted_missing", "target_id": valid_uuid_deleted}
+    assert valid_uuid_deleted not in sa_mind.layer_1_pool
+
+    conn = sqlite3.connect(db_path)
+    try:
+        remaining_db_rows = conn.execute("SELECT thread_id, id FROM layer_1_pool").fetchall()
+    finally:
+        conn.close()
+    assert remaining_db_rows == [("mind", valid_uuid_1)]
+
+    # Pass 2: cleanly grooms 'valid_uuid_1' with zero errors
+    res_clean = await gardener.run_gardening_pass()
+    assert res_clean == {"status": "clean", "target_id": valid_uuid_1}
+    assert sa_mind.layer_1_pool[valid_uuid_1].groomed_at > 0
+
+
+

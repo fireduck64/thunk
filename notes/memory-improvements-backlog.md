@@ -8,6 +8,9 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
   - Sliding-window recent-briefing memory (`recent_briefing_window` turns) + bullet-level overlap deduplication + removal of redundant full dossier index from Pass 2 so `[Assistant Briefing]` stops repeating the same dossiers on ~99% of turns.
 
 - **Follow-up (Nov 18):** Removed `_recent_briefings.clear()` on `messages_evicted`. Partial evictions happen roughly every other turn (~54–70 per 10h vs ~130 briefing turns), which was wiping the dedup window before it could work. The window now ages out only via `recent_briefing_window`.
+- **Decoupled `SpreadingActivationComponent` from `notes.db` & Unblocked `MemoryGardenerComponent` (Dec 23):**
+  - `SpreadingActivationComponent` now wires exclusively to `VectorMemoryComponent` (Qdrant UUIDs) and auto-purges legacy 16-char `notes_or_text` hashes from `layer_1_pool` on SQLite load.
+  - `VectorMemoryComponent.inspect_neighbors_by_id()` validates Qdrant point IDs before calling `retrieve()`, and `MemoryGardenerComponent` evicts invalid or deleted Qdrant IDs across threads instead of wedging on `400 Bad Request` (`groomed_at = 0`).
 
 ### Open: Briefings that restate the Incoming Event
 - ~20–26% of injected briefings are bullets like "The Incoming Event reports that…". They are new text every turn, so they pass the recent-briefing filter, but add nothing the agent can't already see. `gemma4:e2b` ignores prompt instructions not to do this.
@@ -37,17 +40,15 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 2. Decouple `SpreadingActivationComponent` (Qdrant) from `ExecutiveAssistantComponent` (`notes.db`)
-- **Problem:**
-  - `SpreadingActivationComponent` currently searches both `VectorMemoryComponent` (Qdrant) and `StructuredNotesComponent.execute_search()`.
-  - `StructuredNotesComponent.execute_search()` returns formatted note blobs (`"Note 'assistant/...': ..."`) which `SpreadingActivationComponent` hashes into 16-char SHA256 hex IDs in `layer_1_pool`.
-  - `MemoryGardenerComponent` (`clutter_merger`) pulls IDs from `layer_1_pool` and passes them to `QdrantClient.retrieve(ids=[point_id])`, triggering `400 Bad Request` when given a 16-char note hash instead of a Qdrant UUID.
-  - Seconds later on the same turn, `ExecutiveAssistantComponent` searches `notes.db` a second time on `before_llm_call`.
-  - Additionally, `StructuredNotesComponent.execute_search()` falls back to a full-table token count scan (`+1.0` per query word found in `value`), biasing results toward the longest 5,000-char `assistant/*` notes.
-- **Proposed Fix:**
-  - Let `SpreadingActivationComponent` own Layer-2 Qdrant semantic/episodic recall (`VectorMemoryComponent`), and let `ExecutiveAssistantComponent` own `StructuredNotesComponent` (`notes.db`).
-  - Ignore/purge non-UUID 16-char hashes in `layer_1_pool` / `MemoryGardenerComponent`.
-  - Tighten `StructuredNotesComponent.execute_search()` so long notes do not win purely by word-count surface area.
+### 2. Remaining Subconscious & Executive Assistant Tuning (Dec 23 Audit)
+- **Spreading Activation Self-Echo & Permanent Recall Bloat:**
+  - `gemma4:e2b` never returns `NONE` (`100%` injection rate) and frequently summarizes `<incoming_message>` itself into `[Subconscious Recall Triggered by below message:]`, which is permanently prepended onto `user` messages in `agent.messages` and `archival_log`.
+  - **Proposed Fix:** Inject `[Subconscious Recall]` transiently on `before_llm_call` (matching `[Worldview]` and `[Assistant Briefing]`), filter out recall bullets with high token overlap against `<incoming_message>`, and enforce a similarity/relevance floor so `NONE` fires when Qdrant has no genuine associative match.
+- **Automated System Broadcasts (`NVR:` & `clock notification`):**
+  - Over half of `social` incoming messages are `[Via MQTT | System] NVR:` motion alerts plus Discordian `clock notification` broadcasts, churning `social`'s Layer-1 pool and running two-pass EA helper calls on every camera ping.
+  - **Proposed Fix:** Gate/fast-path automated MQTT system broadcasts out of Spreading Activation pool aging/synthesis and two-pass EA briefings.
+- **Executive Assistant Dossier Sprawl (`300+` `assistant/*` notes -> `14k–20k` Pass-1 prompt tokens):**
+  - **Proposed Fix:** Pre-filter the `assistant/*` directory via FTS5/keywords + top-recent dossiers (~30–40 candidates instead of dumping all 300+ notes every turn), filter Pass-2 briefing bullets that parrot `incoming_event` or output chatty pseudo-`NONE` sentences, and tighten `StructuredNotesComponent.execute_search()` fallback scoring so long notes do not win purely by word-count surface area.
 
 ---
 

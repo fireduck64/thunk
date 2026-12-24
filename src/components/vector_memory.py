@@ -10,6 +10,27 @@ from src.utils.config import load_config
 from src.utils.metrics import MetricSpan
 from src.utils.qdrant import create_qdrant_client
 
+
+def is_valid_qdrant_point_id(point_id: Any) -> bool:
+    """
+    Returns True if `point_id` conforms to Qdrant's point ID contract:
+    either a valid UUID string or an unsigned 64-bit integer.
+    """
+    if isinstance(point_id, bool) or point_id is None:
+        return False
+    if isinstance(point_id, int):
+        return 0 <= point_id <= (2**64 - 1)
+    s = str(point_id).strip()
+    if not s:
+        return False
+    if s.isdigit():
+        return 0 <= int(s) <= (2**64 - 1)
+    try:
+        uuid.UUID(s)
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
+
 class VectorMemoryComponent(BaseComponent):
     """
     Provides the agent with a personal, writable vector database.
@@ -379,13 +400,17 @@ class VectorMemoryComponent(BaseComponent):
         except Exception as e:
             return f"Error dumping semantic memory: {str(e)}"
 
-    def find_neighbors_by_id(
+    def inspect_neighbors_by_id(
         self, point_id: str, top_k: int = 5, score_threshold: float = 0.88
-    ) -> List[Dict[str, Any]]:
+    ) -> tuple[bool, List[Dict[str, Any]]]:
         """
-        Retrieves the embedding vector for `point_id` from Qdrant and returns up to `top_k`
-        nearest neighbors with cosine similarity >= `score_threshold` (excluding `point_id` itself).
+        Retrieves `point_id` from Qdrant and returns `(exists_in_qdrant, neighbors)`.
+        If `point_id` is not a valid Qdrant point ID (UUID or uint64) or no longer exists in Qdrant,
+        returns `(False, [])` without raising a 400 Bad Request.
         """
+        if not is_valid_qdrant_point_id(point_id):
+            return False, []
+
         if not self._client:
             self._client = self._create_client()
 
@@ -396,7 +421,7 @@ class VectorMemoryComponent(BaseComponent):
             with_vectors=True,
         )
         if not records or getattr(records[0], "vector", None) is None:
-            return []
+            return False, []
 
         vec = records[0].vector
         hits = self._client.search(
@@ -421,6 +446,18 @@ class VectorMemoryComponent(BaseComponent):
             )
             if len(neighbors) >= top_k:
                 break
+        return True, neighbors
+
+    def find_neighbors_by_id(
+        self, point_id: str, top_k: int = 5, score_threshold: float = 0.88
+    ) -> List[Dict[str, Any]]:
+        """
+        Retrieves the embedding vector for `point_id` from Qdrant and returns up to `top_k`
+        nearest neighbors with cosine similarity >= `score_threshold` (excluding `point_id` itself).
+        """
+        _, neighbors = self.inspect_neighbors_by_id(
+            point_id, top_k=top_k, score_threshold=score_threshold
+        )
         return neighbors
 
     def delete_points(self, point_ids: List[str]) -> None:

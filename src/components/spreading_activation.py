@@ -163,9 +163,28 @@ class SpreadingActivationComponent(BaseComponent):
         finally:
             conn.close()
 
+    @staticmethod
+    def _is_legacy_note_blob(item_id: Any, metadata: Dict[str, Any], content: str = "") -> bool:
+        """
+        Identifies legacy StructuredNotesComponent text blobs hashed into 16-char SHA256 hex IDs.
+        SpreadingActivationComponent exclusively manages Layer-2 Qdrant semantic memories;
+        notes.db retrieval is handled by ExecutiveAssistantComponent's FTS5 pipeline.
+        """
+        if isinstance(metadata, dict) and metadata.get("source") == "notes_or_text":
+            return True
+        sid = str(item_id or "").strip()
+        if (
+            len(sid) == 16
+            and all(c in "0123456789abcdef" for c in sid)
+            and str(content or "").lstrip().startswith("Note '")
+        ):
+            return True
+        return False
+
     def _load_pool_from_db(self) -> None:
         if not self.persist:
             return
+        pruned_legacy = False
         conn = self._connect_db()
         try:
             rows = conn.execute(
@@ -177,6 +196,9 @@ class SpreadingActivationComponent(BaseComponent):
                     metadata = json.loads(meta_json) if meta_json else {}
                 except Exception:
                     metadata = {}
+                if self._is_legacy_note_blob(row_id, metadata, str(content or "")):
+                    pruned_legacy = True
+                    continue
                 self.layer_1_pool[str(row_id)] = Layer1Item(
                     id=str(row_id),
                     content=str(content or ""),
@@ -189,6 +211,8 @@ class SpreadingActivationComponent(BaseComponent):
             self._evict_pool()
         finally:
             conn.close()
+        if pruned_legacy:
+            self._save_pool_to_db()
 
     def _save_pool_to_db(self) -> None:
         if not self.persist:
@@ -259,6 +283,9 @@ class SpreadingActivationComponent(BaseComponent):
                 )
                 metadata = dict(getattr(match, "metadata", None) or getattr(match, "payload", None) or {})
                 score = float(getattr(match, "score", getattr(match, "last_similarity", 0.0)))
+
+            if self._is_legacy_note_blob(match_id, metadata, content):
+                continue
 
             if match_id in self.layer_1_pool:
                 item = self.layer_1_pool[match_id]
@@ -469,7 +496,7 @@ class SpreadingActivationComponent(BaseComponent):
         if event_name == "agent_started":
             self.internal_memory_components = []
             for comp in self.agent.components:
-                if comp.__class__.__name__ in ["VectorMemoryComponent", "StructuredNotesComponent"]:
+                if comp.__class__.__name__ == "VectorMemoryComponent":
                     if hasattr(comp, "search_semantic_memory_raw") or hasattr(comp, "execute_search"):
                         self.internal_memory_components.append(comp)
             print(

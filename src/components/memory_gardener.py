@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from openai import AsyncOpenAI
 
 from src.components.base import BaseComponent
+from src.components.vector_memory import is_valid_qdrant_point_id
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan, count_tokens, extract_chunk_usage, infer_exec_location
 
@@ -108,9 +109,61 @@ class MemoryGardenerComponent(BaseComponent):
                 except Exception as e:
                     print(f"[MemoryGardener:{self.thread_id}] Warning during gardening pass: {e}")
 
+    def _requires_qdrant_point_ids(self) -> bool:
+        return bool(self.vector_comp and hasattr(self.vector_comp, "inspect_neighbors_by_id"))
+
+    def _is_non_vector_pool_item(self, item: Any) -> bool:
+        meta = getattr(item, "metadata", None)
+        if isinstance(meta, dict) and meta.get("source") == "notes_or_text":
+            return True
+        sid = str(getattr(item, "id", "") or "").strip()
+        content = str(getattr(item, "content", "") or "")
+        if (
+            len(sid) == 16
+            and all(c in "0123456789abcdef" for c in sid)
+            and content.lstrip().startswith("Note '")
+        ):
+            return True
+        if self._requires_qdrant_point_ids() and not is_valid_qdrant_point_id(sid):
+            return True
+        return False
+
+    def _evict_ids_from_layer1(self, dead_ids: List[str]) -> None:
+        dead_set = {str(did) for did in (dead_ids or []) if str(did)}
+        if not dead_set or not self.spreading_comp:
+            return
+        pool = getattr(self.spreading_comp, "layer_1_pool", None)
+        if isinstance(pool, dict):
+            for did in dead_set:
+                pool.pop(did, None)
+        if getattr(self.spreading_comp, "persist", False):
+            self.spreading_comp._save_pool_to_db()
+            try:
+                conn = self.spreading_comp._connect_db()
+                try:
+                    with conn:
+                        placeholders = ",".join("?" for _ in dead_set)
+                        if placeholders:
+                            conn.execute(
+                                f"DELETE FROM layer_1_pool WHERE id IN ({placeholders})",
+                                tuple(dead_set),
+                            )
+                finally:
+                    conn.close()
+            except Exception:
+                pass
+
     def _select_candidate(self, now_ts: int) -> Optional[Any]:
         stale_cutoff = now_ts - 86400
         if self.spreading_comp and getattr(self.spreading_comp, "layer_1_pool", None):
+            invalid_ids = [
+                str(item.id)
+                for item in list(self.spreading_comp.layer_1_pool.values())
+                if self._is_non_vector_pool_item(item)
+            ]
+            if invalid_ids:
+                self._evict_ids_from_layer1(invalid_ids)
+
             pool_items = list(self.spreading_comp.layer_1_pool.values())
             ungroomed = [
                 item for item in pool_items if int(getattr(item, "groomed_at", 0) or 0) == 0
@@ -183,6 +236,8 @@ class MemoryGardenerComponent(BaseComponent):
 
     def _stamp_qdrant_groomed_at(self, point_id: str, now_ts: int) -> None:
         if not self.vector_comp:
+            return
+        if self._requires_qdrant_point_ids() and not is_valid_qdrant_point_id(point_id):
             return
         client = getattr(self.vector_comp, "_client", None)
         if client is None or not hasattr(client, "set_payload"):
@@ -356,11 +411,21 @@ class MemoryGardenerComponent(BaseComponent):
             exec_location=infer_exec_location(self.api_url),
         ) as span:
             with span.subtimer("db_lookup_ms"):
-                neighbors = self.vector_comp.find_neighbors_by_id(
-                    target.id, top_k=5, score_threshold=0.88
-                )
+                if hasattr(self.vector_comp, "inspect_neighbors_by_id"):
+                    exists_in_qdrant, neighbors = self.vector_comp.inspect_neighbors_by_id(
+                        target.id, top_k=5, score_threshold=0.88
+                    )
+                else:
+                    exists_in_qdrant = True
+                    neighbors = self.vector_comp.find_neighbors_by_id(
+                        target.id, top_k=5, score_threshold=0.88
+                    )
             span.inc("db_lookup", 1)
             span.inc("db_lookup_records", len(neighbors))
+
+            if not exists_in_qdrant:
+                self._evict_ids_from_layer1([str(target.id)])
+                return {"status": "evicted_missing", "target_id": target.id}
 
             if not neighbors:
                 target.groomed_at = now_ts
