@@ -591,10 +591,11 @@ class AgentCore:
         return self.normalize_wire_messages(self.messages)
 
     def _clear_ephemeral_images(self) -> None:
-        """Strips transient base64 `_images`, transient presence footers, transient worldview blocks, and transient assistant briefings from working memory after they have been sent to the LLM once."""
+        """Strips transient base64 `_images`, transient presence footers, transient recall blocks, transient worldview blocks, and transient assistant briefings from working memory after they have been sent to the LLM once."""
         for idx in range(len(self.messages) - 1, -1, -1):
             if (
                 self.messages[idx].get("_transient_presence")
+                or self.messages[idx].get("_transient_recall")
                 or self.messages[idx].get("_transient_briefing")
                 or self.messages[idx].get("_transient_worldview")
             ):
@@ -1276,14 +1277,6 @@ class AgentCore:
                     recall_prefix = modified.split("--- End Recall ---\n\n", 1)[0] + "--- End Recall ---\n\n"
                 elif modified.endswith(combined_text):
                     recall_prefix = modified[: -len(combined_text)]
-                if recall_prefix.strip():
-                    await self.event_bus.publish(
-                        "subconscious_recall_injected",
-                        {
-                            "thread_id": self.thread_id,
-                            "recall": recall_prefix.strip(),
-                        },
-                    )
 
         # Drain any straggler messages that arrived while subconscious recall was running
         # without triggering a second synthesis cycle.
@@ -1294,17 +1287,50 @@ class AgentCore:
             else:
                 batch.append((str(item), []))
 
+        first_non_clock_db_id = None
         for user_message, images in batch:
-            # Save the clean message to the archival log
+            # Save the clean message to the archival log and working memory
             await self.add_message("user", user_message, publish_event=True)
 
-            # Attach the batched subconscious recall prefix once to the first non-clock message in working memory
-            if recall_prefix and user_message and not user_message.startswith("[System Clock]"):
-                self.messages[-1]["content"] = f"{recall_prefix}{user_message}"
-                recall_prefix = ""
+            if (
+                first_non_clock_db_id is None
+                and user_message
+                and not user_message.startswith("[System Clock]")
+            ):
+                first_non_clock_db_id = self.messages[-1].get("_db_id")
 
             if images:
                 self.messages[-1]["_images"] = list(images)
+
+        if recall_prefix.strip():
+            # Remove any leftover transient recall block before inserting the fresh one at the tail
+            for idx in range(len(self.messages) - 1, -1, -1):
+                if isinstance(self.messages[idx], dict) and self.messages[idx].get("_transient_recall"):
+                    del self.messages[idx]
+
+            insert_idx = len(self.messages)
+            for idx in range(len(self.messages) - 1, -1, -1):
+                if isinstance(self.messages[idx], dict) and self.messages[idx].get("_transient_presence"):
+                    insert_idx = idx
+                else:
+                    break
+
+            self.messages.insert(
+                insert_idx,
+                {
+                    "role": "user",
+                    "content": recall_prefix.strip(),
+                    "_transient_recall": True,
+                },
+            )
+            await self.event_bus.publish(
+                "subconscious_recall_injected",
+                {
+                    "thread_id": self.thread_id,
+                    "recall": recall_prefix.strip(),
+                    "archival_log_id": first_non_clock_db_id,
+                },
+            )
 
     async def resume(self, user_message: str = None, images: list[str] = None):
         """Wakes the agent up, optionally enqueueing new external information (and transient images) for the next turn boundary."""

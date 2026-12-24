@@ -123,6 +123,7 @@ class CriticComponent(BaseComponent):
                 continue
             if (
                 msg.get("_transient_presence")
+                or msg.get("_transient_recall")
                 or msg.get("_transient_briefing")
                 or msg.get("_transient_worldview")
                 or msg.get("_transient_nudge")

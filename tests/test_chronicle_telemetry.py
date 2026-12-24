@@ -428,3 +428,125 @@ async def test_thinking_streams_live_to_stdout_console(capsys):
     out = capsys.readouterr().out
     assert "[Thinking:mind] First I think... then I decide." in out
     assert "[Monologue:mind] Visible reply." in out
+
+
+@pytest.mark.asyncio
+async def test_context_injections_archived_in_sqlite_while_transient_in_working_memory(tmp_path):
+    """
+    Verifies:
+    - Subconscious recall, worldview, and assistant briefing are all injected transiently into `agent.messages`
+      (leaving the incoming `user` message clean for KV prefix caching and `archival_log.content`)
+      and stripped by `agent._clear_ephemeral_images()` after the turn.
+    - All three injections are permanently archived in `memory.db`'s append-only `context_injections` table,
+      linked via `archival_log_id` to the triggering `user` row in `archival_log`.
+    """
+    mem_db = str(tmp_path / "injections_mem.db")
+    notes_db = str(tmp_path / "injections_notes.db")
+
+    class _LocalFastTok:
+        def encode(self, text: str):
+            return (text or "").split()
+
+        def decode(self, tokens):
+            return " ".join(tokens)
+
+    agent = AgentCore(thread_id="mind", provider="openai", model_name="qwen4:latest")
+    tiered = TieredMemoryComponent(db_path=mem_db, thread_id="mind", tokenizer=_LocalFastTok())
+    belief_comp = BeliefGraphComponent(db_path=mem_db, thread_id="mind", enabled=True)
+    notes_comp = StructuredNotesComponent(db_path=notes_db)
+    notes_comp.assistant_put_note(
+        "assistant/people/fireduck",
+        "Operator and infrastructure architect",
+        "- Runs Crabshack cluster on generator backup.",
+    )
+
+    conn = sqlite3.connect(mem_db)
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO beliefs (claim, epistemic_bucket, status, confidence, revision_note, evidence_refs)
+                VALUES (?, 'verified_fact', 'active', 0.99, 'Confirmed', '[]')
+                """,
+                ("Crabshack UPS units bridge power transfer to the backup generator.",),
+            )
+            bid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            conn.execute(
+                "INSERT INTO beliefs_fts(rowid, claim, revision_note) VALUES (?, ?, ?)",
+                (bid, "Crabshack UPS units bridge power transfer to the backup generator.", "Confirmed"),
+            )
+    finally:
+        conn.close()
+
+    ea = ExecutiveAssistantComponent(
+        thread_id="mind",
+        notes_comp=notes_comp,
+        memory_comp=tiered,
+        belief_comp=belief_comp,
+        enabled=True,
+    )
+
+    async def mock_ea_llm(system_prompt, user_prompt, max_tokens, span_type, disable_thinking=False):
+        if span_type == "assistant_note_select":
+            return '{"assistant_keys": ["assistant/people/fireduck"], "queries": []}'
+        return "- fireduck operates the Crabshack generator cluster."
+
+    ea._call_llm = mock_ea_llm
+
+    class _DummySubconscious:
+        def get_system_prompt_addition(self):
+            return ""
+
+        def get_tools(self):
+            return []
+
+        async def on_event(self, event_name, payload):
+            if event_name == "before_user_message_added":
+                payload["content"] = (
+                    "[Subconscious Recall Triggered by below message:]\n"
+                    "- Last generator test transferred cleanly in 40ms.\n"
+                    "--- End Recall ---\n\n"
+                    + payload["content"]
+                )
+
+    agent.register_component(tiered)
+    agent.register_component(_DummySubconscious())
+    agent.register_component(belief_comp)
+    agent.register_component(notes_comp)
+    agent.register_component(ea)
+
+    await agent.resume("Did fireduck test the Crabshack generator today?")
+    await agent._drain_inbox()
+    await ea._handle_before_llm_call({"agent": agent, "messages": agent.messages})
+
+    # Working memory should have clean user message + 3 transient tail injections
+    assert agent.messages[0]["content"] == "Did fireduck test the Crabshack generator today?"
+    assert any(m.get("_transient_recall") for m in agent.messages)
+    assert any(m.get("_transient_worldview") for m in agent.messages)
+    assert any(m.get("_transient_briefing") for m in agent.messages)
+
+    # Post-turn cleanup removes all transient tail messages, leaving only the clean user message
+    agent._clear_ephemeral_images()
+    assert len(agent.messages) == 1
+    assert agent.messages[0]["content"] == "Did fireduck test the Crabshack generator today?"
+
+    # SQLite memory.db permanently retains the clean archival_log row AND all 3 linked context_injections
+    conn = sqlite3.connect(mem_db)
+    try:
+        user_row = conn.execute("SELECT id, role, content FROM archival_log").fetchone()
+        assert user_row == (1, "user", "Did fireduck test the Crabshack generator today?")
+
+        inj_rows = conn.execute(
+            "SELECT archival_log_id, kind, content, metadata FROM context_injections ORDER BY id ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert [r[1] for r in inj_rows] == ["subconscious_recall", "worldview", "assistant_briefing"]
+    assert all(r[0] == 1 for r in inj_rows)
+    assert "40ms" in inj_rows[0][2]
+    assert "UPS units bridge power transfer" in inj_rows[1][2]
+    assert json.loads(inj_rows[1][3]) == {"belief_ids": [bid]}
+    assert "Crabshack generator cluster" in inj_rows[2][2]
+    assert json.loads(inj_rows[2][3]) == {"candidate_keys": ["assistant/people/fireduck"]}
+

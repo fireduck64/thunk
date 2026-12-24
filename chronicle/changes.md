@@ -1,0 +1,56 @@
+# Harness & Database Changes Since Last Chronicle Run (`2026-12-08`)
+
+Reference notes for the next **Chronicle** mining & chapter-writing session (everything since `state/watermark.json` at `2026-12-08`, commit `b9d58fce`).
+
+---
+
+## 1. New SQLite Schema & Telemetry Available for Mining
+
+### A. `memory.db` -> `archival_log` now has `reasoning` and `model` columns (`2026-12-16`, commit `175b7e1`)
+- **`reasoning` (`TEXT`, nullable):** Stores the model's private Chain-of-Thought / thinking stream (`delta.reasoning` / `delta.reasoning_content` on Qwen4/Gemma4, `<think>...</think>` fallback, and `part.thought == True` on Gemini models via `ThinkingConfig(include_thoughts=True)`).
+  - **Why this matters for `mine.py` / `dossier.py`:** On tool-calling turns (including `send_message`), `archival_log.content` is frequently just `"[Tool Calls Requested]"` while the agent's *actual* internal monologue lives in `archival_log.reasoning`. Updating `mine.py` and `dossier.py` to check `COALESCE(NULLIF(content, '[Tool Calls Requested]'), '')` + `reasoning` will unlock a huge set of **Thought vs. Said** moments from Dec 16 onward.
+- **`model` (`TEXT`, nullable):** Records which exact LLM generated each `assistant` turn (e.g. `qwen4:latest`, `gemma4:31b`, or `gemini-4-neon` during Boost Mode). Useful for spotting personality/capability shifts between local base models and cloud Boost sessions.
+
+### B. `memory.db` -> New append-only `context_injections` table (`2026-12-23`)
+- Schema:
+  ```sql
+  CREATE TABLE context_injections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+      thread_id TEXT NOT NULL DEFAULT 'main',
+      archival_log_id INTEGER, -- FK to the triggering role='user' row in archival_log
+      kind TEXT NOT NULL,      -- 'subconscious_recall' | 'worldview' | 'assistant_briefing'
+      content TEXT NOT NULL,
+      metadata TEXT            -- JSON (e.g. {"belief_ids": [...]} or {"candidate_keys": [...]})
+  );
+  ```
+- Every transient turn injection (`[Subconscious Recall]`, `[Worldview / Active Stances]`, and `[Assistant Briefing]`) is now permanently archived in `memory.db` and linked via `archival_log_id` to the incoming `user` message that triggered it.
+- `[Subconscious Recall]` is also now injected transiently at the tail of `agent.messages` (like `[Worldview]` and `[Assistant Briefing]`) rather than glued onto `user` messages in working memory, and post-filtered so `gemma4:e2b` stops echoing the incoming message back as a "memory". (`archival_log.content` for `role='user'` remains clean verbatim incoming text.)
+
+### C. `notes.db` -> `notes` now has `created_at` and `updated_at` (`2026-12-16`, commit `175b7e1`)
+- ISO-8601 UTC timestamps (`YYYY-MM-DDTHH:MM:SSZ`) on `notes`.
+- Pre-Dec-16 legacy rows start with `NULL` timestamps (no fake backfill stamp) and acquire `updated_at` when edited; newly created notes set both `created_at` and `updated_at`.
+
+### D. `logs/session_*.jsonl` -> Compact Narrative Events (`2026-12-16`, commit `175b7e1`)
+- Single-line events always logged without giant `agent_state` dumps:
+  - `boost_activated` / `boost_deactivated`
+  - `subconscious_recall_injected`
+  - `assistant_briefing_injected`
+  - `worldview_injected`
+  - `belief_graph_updated`
+- `message_added` records for `role="assistant"` also include `reasoning` and `model`.
+
+### E. Qdrant Authentication (`2026-12-16`, commit `bb573e4`)
+- Production Qdrant (`127.0.0.1:6333`) now requires `api-key` authentication (`QDRANT_API_KEY` in `../.env` or `[vectordb].api_key` in `../data/*/config.toml`, centralized via `src.utils.qdrant.create_qdrant_client()`). Chronicle scripts currently only read SQLite/JSONL/git/images, so they aren't affected unless a future script queries Qdrant directly.
+
+---
+
+## 2. Major Feature & Story Hooks Since `2026-12-08`
+
+1. **Boost Mode (`79a92c9`):** Agents gained `activate_boost_mode` (and operator MQTT/CLI boost triggers) to temporarily jump onto `gemini-4-neon` for a budget of turns/compactions before returning to their local base models (`qwen4:latest` for Thunk, `gemma4:31b` for Wisp).
+2. **Gemini Belief Archivist (`359934f`):** `[belief_graph]` archivist moved to `gemini-4-carbon`, keeping epistemic graph updates sharp without evicting local Ollama KV caches.
+3. **Moorebot Scout Robot (`283f614`, Dec 9):** Physical mecanum-wheel robot (`RobotComponent`, `robot_*` tools on `social`) driving around the house, taking live camera snapshots (`scout_latest.jpg`), checking ToF/IMU/battery sensors, and auto-docking.
+4. **Public Agent Websites (`e2a530d`) & Repo PRs (`2619d1b`):** Static hosting via `agent-web` at `https://thunk.trashbrain.org/` and `https://wisp.trashbrain.org/` (`data/*/workspace/www`), plus isolated Docker test `jail-vectordb` (`b360836`) where Thunk opened and landed PR `#3` (`test-split-integration`, merged as `2619d1b`).
+5. **Timed Sleep (`9012a5f`) & Agent-Steered Exa Daily News (`0b113a0`):** `suspend_until_next_event(until=...)` for self-scheduled wakeups, and `prompts/news_topics` steering daily Exa Search news digests.
+6. **Agents Rewriting Their Own Conscience (`bb39a41`, Dec 16):** Critic instructions moved into agent-editable `prompts/critic` in `notes.db`. Within **6 minutes** of seeding (`2026-12-16T02:08Z` and `02:11Z`), both Thunk and Wisp rewrote their own Critic prompts—carving out explicit protections for warmth, playfulness, and metaphor while *tightening* rules against unverified artifact claims, unsent replies, and sensor confabulation.
+7. **Thunk Auditing His Own Source Code (`2026-12-23`):** Check `data/thunk/notes.db` keys `audit/belief_graph_source_2026-12-23`, `audit/memory_gardener_source_2026-12-23`, and `audit/critic_and_subconscious_source_2026-12-23`—Thunk read `src/components/*.py` via `thunk_source` to reverse-engineer his own "Do Not Resurrect" belief tombstones, Memory Gardener compression-ratio guards, and Critic plumbing.

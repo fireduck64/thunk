@@ -584,4 +584,74 @@ async def test_spreading_activation_decouples_notes_and_gardener_evicts_invalid_
     assert sa_mind.layer_1_pool[valid_uuid_1].groomed_at > 0
 
 
+@pytest.mark.asyncio
+async def test_filter_recall_synthesis_drops_incoming_self_echo_and_pseudo_none():
+    """
+    Verifies filter_recall_synthesis and SpreadingActivationComponent._synthesize_memories:
+    - Drops bullets that merely summarize/paraphrase <incoming_message> without adding net-new memory facts.
+    - Catches markdown-wrapped NONE and chatty 'No candidate memories are genuinely relevant' refusals.
+    - Retains genuine associative recall bullets grounded in <candidate_memories>.
+    """
+    from types import SimpleNamespace
+    from src.components.subconscious import filter_recall_synthesis
+
+    incoming = (
+        "[Via Discord | message_id=1584364433633968260] Wisp says: "
+        "And we return to the Silver Silence! Visual palate cleanser: bleached world, "
+        "charcoal pines, blinding white snow across the Crabshack Deck."
+    )
+    raw_memories = (
+        "--- Candidate 1 [Recurring Cross-Turn Connection | hits=3, priority=1.500, similarity=0.710, saved=2026-12-01] ---\n"
+        "Crabshack is fireduck's country house and primary data center with backup generator and fiber internet.\n\n"
+        "--- Candidate 2 [Immediate Associative Match | hits=1, priority=1.000, similarity=0.620, saved=2026-11-18] ---\n"
+        "In DCC3, Katia's 98% accurate gnoll shift failed to trigger Interdiction Cart sensors."
+    )
+
+    # 1. Pure incoming self-echo -> completely filtered to empty string (no recall injected!)
+    pure_echo = (
+        "- Silver Silence.\n"
+        "- Visual palate cleanser: bleached world, charcoal pines, blinding white snow.\n"
+        "- Frames from the Crabshack Deck."
+    )
+    assert filter_recall_synthesis(pure_echo, incoming, raw_memories) == ""
+
+    # 2. Mixed output (1 self-echo bullet + 1 genuine memory bullet) -> keeps ONLY the genuine memory bullet!
+    mixed = (
+        "- Visual palate cleanser: bleached world, charcoal pines, blinding white snow.\n"
+        "- Crabshack is fireduck's country house and primary data center with backup generator and fiber internet."
+    )
+    filtered_mixed = filter_recall_synthesis(mixed, incoming, raw_memories)
+    assert "Visual palate cleanser" not in filtered_mixed
+    assert "primary data center with backup generator" in filtered_mixed
+
+    # 3. Chatty pseudo-NONE variants -> empty string
+    assert filter_recall_synthesis("**NONE**", incoming, raw_memories) == ""
+    assert filter_recall_synthesis("* NONE.", incoming, raw_memories) == ""
+    assert (
+        filter_recall_synthesis(
+            "No candidate memories are genuinely relevant to the incoming message.",
+            incoming,
+            raw_memories,
+        )
+        == ""
+    )
+
+    # 4. End-to-end check through SpreadingActivationComponent._synthesize_memories
+    sa = SpreadingActivationComponent(persist=False, thread_id="social")
+
+    async def mock_create(**kwargs):
+        async def _gen():
+            yield SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content=pure_echo))],
+                usage={"prompt_tokens": 180, "completion_tokens": 28},
+            )
+
+        return _gen()
+
+    sa.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=mock_create)))
+    out = await sa._synthesize_memories(incoming, raw_memories)
+    assert out == ""
+
+
+
 

@@ -328,14 +328,21 @@ async def test_drain_inbox_batches_subconscious_recall():
         "Msg 3 (arrived during synthesis)",
     ]
 
-    # Working memory should have the recall prefix attached once on Msg 1, and clean content on the rest
-    assert len(agent.messages) == 4
+    # Working memory keeps all 4 messages completely clean (for KV prefix cache hits)
+    # and appends a single _transient_recall block at the tail, which _clear_ephemeral_images() strips post-turn.
+    assert len(agent.messages) == 5
     assert agent.messages[0]["content"] == "[System Clock] Tick"
-    assert agent.messages[1]["content"].startswith("[Subconscious Recall Triggered by below message:]")
-    assert agent.messages[1]["content"].endswith("Msg 1 from Sombus")
+    assert agent.messages[1]["content"] == "Msg 1 from Sombus"
     assert agent.messages[2]["content"] == "Msg 2 from Stuffleupagus"
     assert agent.messages[2]["_images"] == ["data:image/jpeg;base64,abc"]
     assert agent.messages[3]["content"] == "Msg 3 (arrived during synthesis)"
+    assert agent.messages[4]["_transient_recall"] is True
+    assert agent.messages[4]["content"].startswith("[Subconscious Recall Triggered by below message:]")
+
+    agent._clear_ephemeral_images()
+    assert len(agent.messages) == 4
+    assert all(not m.get("_transient_recall") for m in agent.messages)
+    assert "_images" not in agent.messages[2]
 
 
 @pytest.mark.asyncio

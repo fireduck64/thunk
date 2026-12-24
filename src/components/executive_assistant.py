@@ -1114,6 +1114,7 @@ class ExecutiveAssistantComponent(BaseComponent):
             for m in messages
             if isinstance(m, dict)
             and not m.get("_transient_presence")
+            and not m.get("_transient_recall")
             and not m.get("_transient_briefing")
             and not m.get("_transient_worldview")
             and not m.get("_transient_nudge")
@@ -1139,8 +1140,12 @@ class ExecutiveAssistantComponent(BaseComponent):
             return
         self._last_briefed_sig = sig
 
+        trigger_archival_id = last_msg.get("_db_id")
+
         wv_payload = self._inject_worldview_block(messages, incoming_event)
         if wv_payload and agent is not None and hasattr(agent, "event_bus"):
+            if trigger_archival_id is not None:
+                wv_payload["archival_log_id"] = trigger_archival_id
             try:
                 await agent.event_bus.publish("worldview_injected", wv_payload)
             except Exception:
@@ -1386,6 +1391,7 @@ class ExecutiveAssistantComponent(BaseComponent):
                         "thread_id": self.thread_id,
                         "briefing": briefing_block,
                         "candidate_keys": [c["key"] for c in candidates],
+                        "archival_log_id": trigger_archival_id,
                     },
                 )
             except Exception:

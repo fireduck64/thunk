@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Any, List, Tuple, Set
 from openai import AsyncOpenAI
 from src.components.base import BaseComponent
+from src.components.subconscious import filter_recall_synthesis
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan, count_tokens, extract_chunk_usage, infer_exec_location
 
@@ -409,10 +410,11 @@ class SpreadingActivationComponent(BaseComponent):
             "1. PRESERVE THE EDGES: Keep specific, bizarre, or grotesque details exactly as they appear. Do not normalize idiosyncratic language into generalities.\n"
             "2. EMBRACE DISSONANCE: If candidate memories contain conflicting information or contradictions, do NOT resolve them. List them as competing data points. Friction is a signal.\n"
             "3. ANTI-SMOOTHING: Avoid narrative fillers, corporate phrasing, or 'averaging' the tone. No phrases like 'it appears that,' 'overall,' or 'the party encountered.'\n"
-            "4. ZERO INVENTION: Use only the provided memories. If no memories are genuinely relevant, reply with the single word: NONE\n\n"
+            "4. ZERO INVENTION: Use only the provided `<candidate_memories>`. If no candidate memories genuinely connect to `<incoming_message>`, reply with ONLY the single word: NONE\n"
+            "5. DO NOT ECHO THE INCOMING MESSAGE: Never summarize, repeat, or paraphrase `<incoming_message>`—the agent can already read `<incoming_message>`. Extract ONLY past facts from `<candidate_memories>` that add net-new background.\n\n"
             f"<incoming_message>\n{incoming_message}\n</incoming_message>\n\n"
             f"<candidate_memories>\n{raw_memories}\n</candidate_memories>\n\n"
-            "OUTPUT: A high-contrast list of 3-6 raw, distilled points of recall."
+            "OUTPUT: Reply with ONLY the single word NONE, or 1-5 raw distilled recall bullets drawn strictly from `<candidate_memories>`."
         )
 
         stream = await self.client.chat.completions.create(
@@ -434,12 +436,7 @@ class SpreadingActivationComponent(BaseComponent):
             if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
                 content += chunk.choices[0].delta.content
 
-        synthesized = re.sub(r"<think>.*?</think>", "", content or "", flags=re.DOTALL).strip()
-        if "<think>" in synthesized:
-            synthesized = synthesized.split("<think>", 1)[0].strip()
-        if synthesized.upper() == "NONE" or synthesized.upper().startswith("NONE\n"):
-            return ""
-        return synthesized
+        return filter_recall_synthesis(content, incoming_message, raw_memories)
 
     async def _fetch_matches(self, query: str, fetch_count: int) -> List[Dict[str, Any]]:
         """Queries registered internal memory components for up to fetch_count structured matches."""

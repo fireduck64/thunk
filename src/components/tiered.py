@@ -63,6 +63,7 @@ class TieredMemoryComponent(BaseComponent):
                 self.tokenizer = AutoTokenizer.from_pretrained("gpt2", model_max_length=100000)
 
         set_shared_tokenizer(self.tokenizer)
+        self._last_user_db_id: int | None = None
         self._init_db()
 
     def _connect_db(self) -> sqlite3.Connection:
@@ -149,6 +150,23 @@ class TieredMemoryComponent(BaseComponent):
                         value TEXT
                     )
                 """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS context_injections (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        thread_id TEXT NOT NULL DEFAULT 'main',
+                        archival_log_id INTEGER,
+                        kind TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        metadata TEXT
+                    )
+                """)
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_context_injections_thread_id ON context_injections(thread_id, id)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_context_injections_archival_id ON context_injections(archival_log_id)"
+                )
                 if self.thread_id == "main":
                     conn.execute(
                         "INSERT OR IGNORE INTO core_summary (id, summary, thread_id) VALUES (1, 'No summary yet.', 'main')"
@@ -369,6 +387,8 @@ class TieredMemoryComponent(BaseComponent):
                             (role, str(content), self.thread_id, tool_calls_json, tool_call_id, tool_name, reasoning, model_name)
                         )
                         msg["_db_id"] = cursor.lastrowid
+                        if role == "user" and not str(content).startswith("[System Clock]"):
+                            self._last_user_db_id = msg["_db_id"]
                     saved = True
                     break
                 except Exception as e:
@@ -444,6 +464,85 @@ class TieredMemoryComponent(BaseComponent):
                         "model": getattr(agent, "model", None),
                     },
                 )
+
+        elif event_name == "subconscious_recall_injected":
+            if payload.get("thread_id") and payload.get("thread_id") != self.thread_id:
+                return
+            self._record_context_injection(
+                kind="subconscious_recall",
+                content=str(payload.get("recall") or ""),
+                archival_log_id=payload.get("archival_log_id"),
+            )
+
+        elif event_name == "worldview_injected":
+            if payload.get("thread_id") and payload.get("thread_id") != self.thread_id:
+                return
+            meta = {"belief_ids": payload["belief_ids"]} if "belief_ids" in payload else None
+            self._record_context_injection(
+                kind="worldview",
+                content=str(payload.get("worldview") or ""),
+                archival_log_id=payload.get("archival_log_id"),
+                metadata=meta,
+            )
+
+        elif event_name == "assistant_briefing_injected":
+            if payload.get("thread_id") and payload.get("thread_id") != self.thread_id:
+                return
+            meta = {"candidate_keys": payload["candidate_keys"]} if "candidate_keys" in payload else None
+            self._record_context_injection(
+                kind="assistant_briefing",
+                content=str(payload.get("briefing") or ""),
+                archival_log_id=payload.get("archival_log_id"),
+                metadata=meta,
+            )
+
+    @staticmethod
+    def _is_transient_message(msg: Any) -> bool:
+        if not isinstance(msg, dict):
+            return False
+        return bool(
+            msg.get("_transient_presence")
+            or msg.get("_transient_recall")
+            or msg.get("_transient_briefing")
+            or msg.get("_transient_worldview")
+            or msg.get("_transient_nudge")
+        )
+
+    def _record_context_injection(
+        self,
+        kind: str,
+        content: str,
+        archival_log_id: Any = None,
+        metadata: Dict[str, Any] | None = None,
+    ) -> None:
+        clean_content = str(content or "").strip()
+        if not clean_content:
+            return
+        resolved_arch_id = archival_log_id if archival_log_id is not None else self._last_user_db_id
+        try:
+            resolved_arch_id = int(resolved_arch_id) if resolved_arch_id is not None else None
+        except (TypeError, ValueError):
+            resolved_arch_id = None
+        meta_json = json.dumps(metadata) if metadata else None
+        conn = None
+        try:
+            conn = self._connect_db()
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO context_injections (thread_id, archival_log_id, kind, content, metadata)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (self.thread_id, resolved_arch_id, kind, clean_content, meta_json),
+                )
+        except Exception as e:
+            print(
+                f"[Memory Warning:{self.thread_id}] Failed to archive '{kind}' context injection: {e}",
+                flush=True,
+            )
+        finally:
+            if conn is not None:
+                conn.close()
 
     @staticmethod
     def _row_to_restored_message(
@@ -587,6 +686,8 @@ class TieredMemoryComponent(BaseComponent):
         max_evicted_id = 0
         
         for i, msg in enumerate(agent.messages[1:]):
+            if self._is_transient_message(msg):
+                break
             msg_tokens = self._count_tokens([msg])
             messages_to_compress.append(msg)
             accumulated_tokens += msg_tokens
@@ -606,10 +707,10 @@ class TieredMemoryComponent(BaseComponent):
         # Align eviction boundary so we don't slice mid-tool-turn or leave an assistant tool_call
         # at the very top of working memory when a subsequent user turn exists.
         remaining_slice = agent.messages[1 + num_to_evict :]
-        if any(m.get("role") == "user" for m in remaining_slice):
+        if any(m.get("role") == "user" and not self._is_transient_message(m) for m in remaining_slice):
             while (1 + num_to_evict) < len(agent.messages):
                 next_msg = agent.messages[1 + num_to_evict]
-                if next_msg.get("role") == "user":
+                if next_msg.get("role") == "user" or self._is_transient_message(next_msg):
                     break
                 msg_tokens = self._count_tokens([next_msg])
                 messages_to_compress.append(next_msg)

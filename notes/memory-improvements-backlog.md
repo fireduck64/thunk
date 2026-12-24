@@ -11,6 +11,9 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 - **Decoupled `SpreadingActivationComponent` from `notes.db` & Unblocked `MemoryGardenerComponent` (Dec 23):**
   - `SpreadingActivationComponent` now wires exclusively to `VectorMemoryComponent` (Qdrant UUIDs) and auto-purges legacy 16-char `notes_or_text` hashes from `layer_1_pool` on SQLite load.
   - `VectorMemoryComponent.inspect_neighbors_by_id()` validates Qdrant point IDs before calling `retrieve()`, and `MemoryGardenerComponent` evicts invalid or deleted Qdrant IDs across threads instead of wedging on `400 Bad Request` (`groomed_at = 0`).
+- **Fixed Subconscious Recall Self-Echo, Made Recall Transient on Wire, & Archived `context_injections` in `memory.db` (Dec 23):**
+  - Added deterministic post-synthesis echo & pseudo-`NONE` filtering (`filter_recall_synthesis`) in `SubconsciousRecallComponent` and `SpreadingActivationComponent` so `gemma4:e2b` stops summarizing `<incoming_message>` back as a "recalled memory".
+  - Moved `[Subconscious Recall]` to a transient `_transient_recall` tail injection (preserving KV prefix cache affinity and eliminating multi-turn working-memory bloat) while archiving all transient turn injections (`subconscious_recall`, `worldview`, `assistant_briefing`) to an append-only `context_injections` table in `memory.db` linked by `archival_log_id`.
 
 ### Open: Briefings that restate the Incoming Event
 - ~20–26% of injected briefings are bullets like "The Incoming Event reports that…". They are new text every turn, so they pass the recent-briefing filter, but add nothing the agent can't already see. `gemma4:e2b` ignores prompt instructions not to do this.
@@ -41,9 +44,6 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 ---
 
 ### 2. Remaining Subconscious & Executive Assistant Tuning (Dec 23 Audit)
-- **Spreading Activation Self-Echo & Permanent Recall Bloat:**
-  - `gemma4:e2b` never returns `NONE` (`100%` injection rate) and frequently summarizes `<incoming_message>` itself into `[Subconscious Recall Triggered by below message:]`, which is permanently prepended onto `user` messages in `agent.messages` and `archival_log`.
-  - **Proposed Fix:** Inject `[Subconscious Recall]` transiently on `before_llm_call` (matching `[Worldview]` and `[Assistant Briefing]`), filter out recall bullets with high token overlap against `<incoming_message>`, and enforce a similarity/relevance floor so `NONE` fires when Qdrant has no genuine associative match.
 - **Automated System Broadcasts (`NVR:` & `clock notification`):**
   - Over half of `social` incoming messages are `[Via MQTT | System] NVR:` motion alerts plus Discordian `clock notification` broadcasts, churning `social`'s Layer-1 pool and running two-pass EA helper calls on every camera ping.
   - **Proposed Fix:** Gate/fast-path automated MQTT system broadcasts out of Spreading Activation pool aging/synthesis and two-pass EA briefings.
