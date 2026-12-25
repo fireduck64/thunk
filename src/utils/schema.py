@@ -40,6 +40,8 @@ def _schema_for_type(python_type: Any) -> dict:
             "type": "array",
             "items": _schema_for_type(item_type),
         }
+    if base_type == "object":
+        return {"type": "object", "additionalProperties": True}
     return {"type": base_type}
 
 

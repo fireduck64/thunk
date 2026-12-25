@@ -404,6 +404,7 @@ class AgentCore:
     def register_component(self, component: BaseComponent):
         """Attaches a component to the agent."""
         subconscious_types = {"SubconsciousRecallComponent", "SpreadingActivationComponent"}
+        robot_types = {"RobotComponent", "RoboctlComponent"}
         comp_name = component.__class__.__name__
         if comp_name in subconscious_types:
             for existing in self.components:
@@ -411,6 +412,13 @@ class AgentCore:
                     raise ValueError(
                         f"Cannot register {comp_name}: {existing.__class__.__name__} is already registered. "
                         "SubconsciousRecallComponent and SpreadingActivationComponent are mutually exclusive."
+                    )
+        if comp_name in robot_types:
+            for existing in self.components:
+                if existing.__class__.__name__ in robot_types:
+                    raise ValueError(
+                        f"Cannot register {comp_name}: {existing.__class__.__name__} is already registered. "
+                        "RobotComponent and RoboctlComponent are mutually exclusive."
                     )
 
         component.agent = self
@@ -643,7 +651,16 @@ class AgentCore:
                     args = {}
                 func = self.tool_map[name]
                 
-                valid_params = [p for p in inspect.signature(func).parameters.keys() if p != "self"]
+                sig = inspect.signature(func)
+                accepts_var_kwargs = any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                )
+                valid_params = [
+                    p.name
+                    for p in sig.parameters.values()
+                    if p.name != "self"
+                    and p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+                ]
                 normalized_args = dict(args)
 
                 # Normalize common path, message, and chunk/page parameter aliases
@@ -657,16 +674,24 @@ class AgentCore:
                     "message": ("msg", "text"),
                     "target_thread": ("thread", "thread_id", "target"),
                     "until": ("wake_at", "wake_time", "resume_at", "duration"),
+                    "action": ("command", "endpoint", "op", "operation"),
+                    "topic": ("section", "category"),
                 }
                 for target_param, aliases in alias_map.items():
                     if target_param in valid_params and target_param not in normalized_args:
                         for alias in aliases:
                             if alias in normalized_args:
-                                normalized_args[target_param] = normalized_args[alias]
+                                normalized_args[target_param] = (
+                                    normalized_args.pop(alias) if accepts_var_kwargs else normalized_args[alias]
+                                )
                                 break
 
                 # Filter out any hallucinated arguments not in the function signature
-                safe_args = {k: v for k, v in normalized_args.items() if k in valid_params}
+                # (unless the tool explicitly accepts **kwargs, e.g. a dispatcher tool)
+                if accepts_var_kwargs:
+                    safe_args = dict(normalized_args)
+                else:
+                    safe_args = {k: v for k, v in normalized_args.items() if k in valid_params}
                 
                 # If the tool is an async function, await it, otherwise just call it.
                 if asyncio.iscoroutinefunction(func):

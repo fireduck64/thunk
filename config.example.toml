@@ -194,10 +194,18 @@ api_url = "http://ogog.1209k.com:13233/api/v1/say"
 voice_id = "YOUR_VOICE_ID_HERE"
 
 [robot]
-# Moorebot Scout HTTP/REST ROS gateway (vision camera, mecanum motion, sensors, and autonomous docking)
+# Legacy Moorebot Scout HTTP/REST ROS 1 gateway (superseded by [roboctl])
 enabled = false
 base_url = "http://ogog.1209k.com:8737"
 timeout_sec = 15.0
+
+[roboctl]
+# Hiwonder JetRover ROS 2 Humble HTTP/REST gateway (`robot_help` + `robot_exec` dispatcher pair on `social` threads)
+enabled = false
+base_url = "http://10.3.1.10:8192"
+timeout_sec = 15.0
+camera_snapshot_filename = "jetrover_camera_latest.jpg"
+map_snapshot_filename = "jetrover_map_latest.png"
 
 [workspace]
 # Air-gapped Linux container workspace and read-only mind mirror

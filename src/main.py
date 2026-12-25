@@ -35,6 +35,7 @@ from src.components.oracle import OracleComponent
 from src.components.image_gen import ImageGenComponent
 from src.components.speaker import SpeakerComponent
 from src.components.robot import RobotComponent
+from src.components.roboctl import RoboctlComponent
 from src.components.skills import SkillComponent
 from src.components.workspace import WorkspaceComponent
 from src.components.thread_presence import ThreadRegistry, ThreadPresenceComponent
@@ -180,11 +181,30 @@ def _register_thread_components(
     robot_enabled = bool(
         robot_cfg.get("enabled", bool(robot_cfg.get("base_url") or robot_cfg.get("api_url")))
     )
+    roboctl_cfg = config.get("roboctl", {})
+    roboctl_enabled = bool(
+        roboctl_cfg.get("enabled", bool(roboctl_cfg.get("base_url") or roboctl_cfg.get("api_url")))
+    )
+
     if requested is None:
-        if robot_enabled:
+        # In single-thread/default mode, prefer roboctl over legacy robot if enabled
+        if roboctl_enabled and thread_id in ("main", "social"):
+            agent.register_component(RoboctlComponent(enabled=True))
+        elif robot_enabled and thread_id in ("main", "social"):
             agent.register_component(RobotComponent(enabled=True))
-    elif _wants("robot", "robotcomponent", "scout", "moorebot") and robot_enabled:
-        agent.register_component(RobotComponent(enabled=True))
+    else:
+        if (
+            _wants("roboctl", "roboctlcomponent", "jetrover")
+            and roboctl_enabled
+            and thread_id in ("main", "social")
+        ):
+            agent.register_component(RoboctlComponent(enabled=True))
+        elif (
+            _wants("robot", "robotcomponent", "scout", "moorebot")
+            and robot_enabled
+            and thread_id in ("main", "social")
+        ):
+            agent.register_component(RobotComponent(enabled=True))
 
     if _wants("skills", "skillcomponent"):
         agent.register_component(SkillComponent())
