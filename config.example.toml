@@ -207,6 +207,15 @@ timeout_sec = 15.0
 camera_snapshot_filename = "jetrover_camera_latest.jpg"
 map_snapshot_filename = "jetrover_map_latest.png"
 
+[nvr]
+# UniFi Protect NVR camera listing & live/historical snapshot HTTP gateway (`nvr_list_cameras` + `nvr_get_image`)
+enabled = false
+base_url = "http://nvr.example.local:27271"   # Falls back to NVR_BASE_URL environment variable
+api_token = "YOUR_NVR_API_TOKEN_HERE"         # Falls back to NVR_API_TOKEN environment variable
+timeout_sec = 25.0
+high_quality = false
+snapshot_filename = "nvr_latest.jpg"          # Secondary threads (e.g. `mind`) save `nvr_<thread>_latest.jpg`
+
 [workspace]
 # Air-gapped Linux container workspace and read-only mind mirror
 enabled = false

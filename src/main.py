@@ -36,6 +36,7 @@ from src.components.image_gen import ImageGenComponent
 from src.components.speaker import SpeakerComponent
 from src.components.robot import RobotComponent
 from src.components.roboctl import RoboctlComponent
+from src.components.nvr import NVRComponent
 from src.components.skills import SkillComponent
 from src.components.workspace import WorkspaceComponent
 from src.components.thread_presence import ThreadRegistry, ThreadPresenceComponent
@@ -176,6 +177,11 @@ def _register_thread_components(
 
     if _wants("speaker", "speakercomponent"):
         agent.register_component(SpeakerComponent())
+
+    nvr_cfg = config.get("nvr", {})
+    nvr_enabled = bool(nvr_cfg.get("enabled", False))
+    if nvr_enabled and (requested is None or _wants("nvr", "nvrcomponent", "unifi_nvr")):
+        agent.register_component(NVRComponent(thread_id=thread_id, enabled=True))
 
     robot_cfg = config.get("robot", {})
     robot_enabled = bool(

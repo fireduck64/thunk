@@ -676,6 +676,8 @@ class AgentCore:
                     "until": ("wake_at", "wake_time", "resume_at", "duration"),
                     "action": ("command", "endpoint", "op", "operation"),
                     "topic": ("section", "category"),
+                    "timestamp": ("ts", "time", "at"),
+                    "camera": ("camera_name", "camera_id", "cam"),
                 }
                 for target_param, aliases in alias_map.items():
                     if target_param in valid_params and target_param not in normalized_args:

@@ -1,6 +1,7 @@
 import base64
 import io
 import os
+import tempfile
 from typing import Tuple
 from PIL import Image, ImageOps
 
@@ -45,9 +46,25 @@ def encode_jpeg_data_url(jpeg_bytes: bytes) -> str:
 
 
 def save_image_atomic(jpeg_bytes: bytes, dest_path: str) -> None:
-    """Writes image bytes to a temporary file and atomically moves it to dest_path."""
-    os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
-    tmp_path = f"{dest_path}.tmp"
-    with open(tmp_path, "wb") as f:
-        f.write(jpeg_bytes)
-    os.replace(tmp_path, dest_path)
+    """Writes image bytes to a unique temporary file and atomically moves it to dest_path."""
+    parent = os.path.dirname(os.path.abspath(dest_path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        prefix=f".{os.path.basename(dest_path)}.",
+        suffix=".tmp",
+        dir=parent,
+    )
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(jpeg_bytes)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, dest_path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
