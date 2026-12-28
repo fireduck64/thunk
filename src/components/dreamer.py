@@ -96,13 +96,12 @@ def parse_dream_sections(raw_text: str, note_key: str = "dreams/latest") -> Dict
             "if you wish to check whether any note, belief, or skill updates are warranted."
         )
         residue = (
-            f"A new autobiographical dream reflection was recorded in `{note_key}` "
-            "(inspectable via `get_note` if curious). Carry a grounded, unhurried perspective into today's "
-            "conversations—no unprompted announcement needed."
+            f"A new autobiographical dream was recorded in `{note_key}` "
+            "(inspectable via `get_note` if curious). Carry its perspective into today's conversations."
         )
     else:
         if not shared:
-            shared = "### Trajectory & Stereoscopic Reflection\n(No shared reflection block emitted.)"
+            shared = "(No shared dream block emitted.)"
         if not housekeeping:
             housekeeping = (
                 "### Advisory Consolidation Checklist (for `mind`)\n"
@@ -110,8 +109,7 @@ def parse_dream_sections(raw_text: str, note_key: str = "dreams/latest") -> Dict
             )
         if not residue:
             residue = (
-                f"Quiet waking residue from `{note_key}`: stay grounded and attentive in today's chats "
-                "(background context only, not a prompt to post unprompted)."
+                f"Waking afterimage from `{note_key}`: stay grounded and attentive in today's chats."
             )
 
     return {
@@ -1454,9 +1452,7 @@ class DreamerComponent(BaseComponent):
 
         formatted = (
             f"[Waking Dream Residue — from `{note_key}`{hist_tag}]\n"
-            "(Quiet background perspective from last night's dream cycle—carry this naturally into "
-            "today's conversations; do NOT post an unprompted dream report unless relevant. "
-            f"Full entry is readable via `get_note('{note_key}')`.)\n\n"
+            f"(Lingering waking afterimage from last night's dream cycle; full entry is readable via `get_note('{note_key}')`.)\n\n"
             f"{residue_body}"
         )
         await agent.add_message("system", formatted)

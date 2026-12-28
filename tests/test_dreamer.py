@@ -10,7 +10,7 @@ import pytest
 
 from src.adapters.mqtt import MQTTAdapter
 from src.components.dreamer import DreamerComponent, parse_dream_sections
-from src.components.notes import DREAMS_GUARD_ERROR, StructuredNotesComponent
+from src.components.notes import DREAMS_GUARD_ERROR, _LEGACY_DREAMER_PROMPTS, StructuredNotesComponent
 from src.components.thread_presence import ThreadRegistry
 from src.components.tiered import TieredMemoryComponent
 from src.core.agent import AgentCore
@@ -396,8 +396,18 @@ async def test_split_delivery_namespace_protection_and_restart_survival(tmp_path
     fixed_now = datetime(2026, 12, 29, 10, 0, 0, tzinfo=timezone.utc)
 
     notes_comp = StructuredNotesComponent(db_path=notes_db)
-    # prompts/dreamer is seeded automatically and protected from deletion
-    assert notes_comp.get_note("prompts/dreamer").startswith("You are the deeper, offline")
+    # prompts/dreamer is seeded automatically with the Badger & Raven prompt, auto-upgrades v1 legacy default,
+    # and is protected from deletion
+    seeded_prompt = notes_comp.get_note("prompts/dreamer")
+    assert seeded_prompt.startswith("You are the deeper, offline")
+    assert "the Badger" in seeded_prompt and "the Raven" in seeded_prompt
+    assert "unprompted" not in seeded_prompt.lower()
+
+    legacy_v1 = next(iter(_LEGACY_DREAMER_PROMPTS))
+    notes_comp.put_note("prompts/dreamer", legacy_v1)
+    notes_comp.ensure_seed_prompts()
+    assert "the Badger" in notes_comp.get_note("prompts/dreamer")
+
     reset_msg = notes_comp.delete_note("prompts/dreamer")
     assert "Protected prompt note 'prompts/dreamer' cannot be deleted" in reset_msg
 
@@ -540,6 +550,7 @@ async def test_split_delivery_namespace_protection_and_restart_survival(tmp_path
             ]
             assert len(injected) == 1
             assert "Drop the habit of over-explaining jokes" in injected[0]["content"]
+            assert "do not post" not in injected[0]["content"].lower()
 
             # Subsequent turns do not re-inject
             await restarted_social.add_message("user", "[Via Discord] fireduck: Second turn!")
