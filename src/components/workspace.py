@@ -24,7 +24,7 @@ This directory contains an automatically updated, read-only snapshot of your own
 - `context_injections`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME, thread_id TEXT, archival_log_id INTEGER, kind TEXT, content TEXT, metadata TEXT)` — Append-only archive of per-turn transient context blocks (`subconscious_recall`, `worldview`, `assistant_briefing`) linked to `archival_log.id`.
 - `core_summary`: `(id INTEGER PRIMARY KEY, summary TEXT, thread_id TEXT)` — Current active rolling core summary per thread.
 - `core_summary_history`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT, compacted_up_to_id INTEGER, timestamp DATETIME, thread_id TEXT)` — Historical log of every memory compaction and summary revision.
-- `memory_settings`: `(key TEXT PRIMARY KEY, value TEXT)` — Compaction and archivist state pointers (e.g., `last_compacted_id`, `belief_archivist_last_log_id`).
+- `memory_settings`: `(key TEXT PRIMARY KEY, value TEXT)` — Compaction, archivist, and Dreamer state pointers (e.g., `last_compacted_id`, `belief_archivist_last_log_id`, `dreamer_last_run_date`, `dreamer_last_max_log_id`, `dreamer_pending_social_residue`).
 - `layer_1_pool`: `(id TEXT PRIMARY KEY, content TEXT, metadata TEXT, hits INTEGER, age INTEGER, last_similarity REAL, updated_at DATETIME)` — Stateful Spreading Activation working pool candidates.
 - `beliefs`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, claim TEXT, epistemic_bucket TEXT, status TEXT, confidence REAL, revision_note TEXT, evidence_refs TEXT, activation_count INTEGER, created_at DATETIME, updated_at DATETIME, last_accessed_at DATETIME)` — Epistemic belief nodes and retained retraction tombstones (`refuted`, `superseded`, `needs_review`).
 - `beliefs_fts`: FTS5 full-text virtual index over `beliefs(claim, revision_note)`.
@@ -32,7 +32,7 @@ This directory contains an automatically updated, read-only snapshot of your own
 - `belief_inbox`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, claim TEXT, stance TEXT, reason TEXT, processed INTEGER, created_at DATETIME)` — Staging queue for `record_belief` declarations awaiting `BeliefArchivist` review.
 
 ### 2. `notes.db` (Structured Notes)
-- `notes`: `(key TEXT PRIMARY KEY, value TEXT, summary TEXT, created_at TEXT, updated_at TEXT)` — Hierarchical key-value scratchpad notes (including `sticky`, read-only `assistant/*` dossiers, and `prompts/*` templates) with ISO-8601 UTC creation and update timestamps.
+- `notes`: `(key TEXT PRIMARY KEY, value TEXT, summary TEXT, created_at TEXT, updated_at TEXT)` — Hierarchical key-value scratchpad notes (including `sticky`, read-only `assistant/*` dossiers, protected autobiographical `dreams/YYYY-MM-DD` journal entries written by `DreamerComponent`, and `prompts/*` templates including `prompts/dreamer`) with ISO-8601 UTC creation and update timestamps.
 
 ### 3. `tasks.db` (Priority Task Queue)
 - `task_queue`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, priority INTEGER, description TEXT)` — Pending autonomous tasks.

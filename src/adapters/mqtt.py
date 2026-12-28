@@ -415,8 +415,12 @@ class MQTTAdapter:
                 try:
                     data = json.loads(payload_raw)
                     if isinstance(data, dict):
-                        if str(data.get("control") or "").strip().lower() == "boost":
+                        ctrl = str(data.get("control") or "").strip().lower()
+                        if ctrl == "boost":
                             await self._handle_boost_control(data)
+                            return
+                        if ctrl == "dream":
+                            await self._handle_dream_control(data)
                             return
                         if "text" in data or "file_bytes" in data:
                             body_text = str(data.get("text") or "")
@@ -507,6 +511,43 @@ class MQTTAdapter:
                 await core.resume(notice)
             else:
                 await core.inbox.put(notice)
+
+    async def _handle_dream_control(self, data: Dict[str, Any]) -> None:
+        """Handles external CLI out-of-schedule dream triggers published to `<agent>/agent/inbox`."""
+        force = bool(data.get("force", True))
+        cores = self._resolve_target_cores("all")
+        chosen_dreamer = None
+        fallback_dreamer = None
+
+        for core in cores:
+            for comp in getattr(core, "components", []) or []:
+                if comp.__class__.__name__ == "DreamerComponent":
+                    if fallback_dreamer is None:
+                        fallback_dreamer = comp
+                    if hasattr(comp, "is_scheduler_instance") and comp.is_scheduler_instance():
+                        chosen_dreamer = comp
+                        break
+            if chosen_dreamer is not None:
+                break
+
+        dreamer = chosen_dreamer or fallback_dreamer
+        if dreamer is None:
+            print(
+                "[MQTT Dream Warning] Received dream control command, but DreamerComponent is not enabled/registered.",
+                flush=True,
+            )
+            return
+
+        print(f"[MQTT Dream] Triggering out-of-schedule dream cycle (force={force})...", flush=True)
+
+        async def _run_bg() -> None:
+            try:
+                res = await dreamer.run_dream_cycle(force=force)
+                print(f"[MQTT Dream] Cycle finished: {res}", flush=True)
+            except Exception as e:
+                print(f"[MQTT Dream Error] {e}", flush=True)
+
+        asyncio.create_task(_run_bg())
 
     async def start(self):
         """Connect to MQTT and start the listener loop with auto-reconnect."""

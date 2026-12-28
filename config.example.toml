@@ -90,6 +90,21 @@ deep_spider_depth = 2
 min_edge_weight = 0.35
 node_budget = 8
 
+[dreamer]
+# Nightly 2:00 AM offline autobiographical introspection & stereoscopic consolidation daemon (`dreams/YYYY-MM-DD`)
+enabled = false
+model = "gemini-4-neon"
+gemini_api_key = ""                   # Falls back to [oracle].gemini_api_key, then GEMINI_API_KEY env var
+run_time = "02:00"                    # Daily local wall-clock trigger (HH:MM, 24-hour format)
+scheduler_thread = "mind"             # Only this thread runs the 2:00 AM background timer loop
+recent_hours = 36                     # Duration of Snapshot B (recent unified window across threads)
+min_new_rows = 20                     # Skip cloud run if fewer new archival_log rows arrived since last dream
+min_historical_day_rows = 25          # Minimum rows in a 24h UTC bucket for it to qualify as Snapshot A
+max_input_tokens = 900000             # Safe input ceiling inside Gemini's 1,048,576-token window
+max_output_tokens = 8192
+temperature = 0.7
+thinking_level = "HIGH"               # "LOW", "MEDIUM", "HIGH", or "" to omit (never uses thinking_budget)
+
 [tokenizer]
 # HuggingFace model path used strictly for token counting in tiered memory
 model_name = "unsloth/gemma-7b"

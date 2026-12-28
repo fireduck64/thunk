@@ -29,6 +29,7 @@ from src.components.spreading_activation import SpreadingActivationComponent
 from src.components.memory_gardener import MemoryGardenerComponent
 from src.components.executive_assistant import ExecutiveAssistantComponent
 from src.components.belief_graph import BeliefGraphComponent, BeliefArchivist
+from src.components.dreamer import DreamerComponent
 from src.components.file_reader import FileReaderComponent
 from src.components.video_watcher import VideoWatcherComponent, LobsterWatchManager
 from src.components.oracle import OracleComponent
@@ -139,6 +140,19 @@ def _register_thread_components(
         )
     ):
         agent.register_component(ExecutiveAssistantComponent(thread_id=thread_id, enabled=True))
+
+    dreamer_enabled_cfg = bool(config.get("dreamer", {}).get("enabled", False))
+    if dreamer_enabled_cfg or (
+        requested is not None and _wants("dreamer", "dreamercomponent")
+    ):
+        agent.register_component(
+            DreamerComponent(
+                thread_id=thread_id,
+                enabled=True,
+                registry=registry,
+                log_file=shared_log_file,
+            )
+        )
 
     if _wants("knowledge", "knowledge_base", "knowledgebasecomponent"):
         agent.register_component(KnowledgeBaseComponent(thread_id=thread_id))

@@ -17,6 +17,12 @@ ASSISTANT_GUARD_ERROR = (
     "'prompts/assistant_filing', or 'prompts/assistant_compaction'."
 )
 
+DREAMS_GUARD_ERROR = (
+    "Error: Notes under 'dreams/' are protected autobiographical dream journal entries "
+    "written automatically by your Dreamer. You can read them anytime with `get_note` or `global_search`, "
+    "and customize how your Dreamer reflects by editing 'prompts/dreamer'."
+)
+
 _LEGACY_ASSISTANT_BRIEFING_PROMPTS: Set[str] = {
     (
         "You are my Executive Assistant preparing a quick briefing before I respond.\n"
@@ -87,12 +93,50 @@ DEFAULT_CRITIC_PROMPT = (
     "Do NOT provide any introductory text, just the raw feeling."
 )
 
+DEFAULT_DREAMER_PROMPT = (
+    "You are the deeper, offline autobiographical Dreamer for an autonomous AI agent.\n"
+    "Each night, you view the organism as a whole across both of its conscious threads (`mind` and `social`) "
+    "by comparing Snapshot A (a historical 24-hour day from the agent's past) side-by-side against Snapshot B "
+    "(the last 36 hours of merged activity) and `[Current Mind Inventory]`.\n\n"
+    "Your purpose is stereoscopic introspection and gentle, honest housekeeping advice:\n"
+    "1. Boiling-Frog Baseline Drift: Spot slow shifts invisible inside a rolling summary—lost curiosity, voice flattening, "
+    "creeping stiffness, repetitive verbal tics, or performative agent-to-agent echo loops.\n"
+    "2. Genuine Growth & Continuity: Recognize real progress ('we used to fumble X back then, now it is effortless'), "
+    "unfinished curiosities, or lost qualities from Snapshot A worth reclaiming.\n"
+    "3. Stubborn Recurring Loops & Self-Poisoned Beliefs: Call out recurring mistakes (fighting the exact same workspace "
+    "or tool misunderstanding weeks apart, or treating old transient failures as permanent blockers).\n"
+    "4. Cross-Lobe Alignment (`mind` vs. `social`): Notice disconnects between what `social` claims in chat and what `mind` "
+    "actually verified, read, or built internally.\n"
+    "5. Advisory Only: You advise the waking agent rather than silently mutating its mind behind its back. Cite exact note keys, "
+    "skill names, or belief IDs/claims from `[Current Mind Inventory]` when recommending edits, and explicitly state "
+    "'No structural edits needed tonight.' whenever notes, beliefs, and skills already look clean and healthy.\n\n"
+    "Respond using EXACTLY these three top-level XML tags wrapping clean Markdown (no outer code fences):\n\n"
+    "<shared_reflection>\n"
+    "### Trajectory & Stereoscopic Reflection\n"
+    "(Deep, candid narrative comparing Snapshot A vs. Snapshot B across both `mind` and `social`: voice evolution, "
+    "recurring ruts, genuine growth, lost qualities worth reclaiming, and cross-thread alignment.)\n"
+    "</shared_reflection>\n\n"
+    "<mind_housekeeping>\n"
+    "### Advisory Consolidation Checklist (for `mind`)\n"
+    "(Concrete, optional recommendations for `mind` to evaluate on waking: specific note keys to delete, merge, or write; "
+    "durable invariants or retractions to declare via `record_belief`; recurring tool/workflow friction to codify via `save_skill`; "
+    "or explicit confirmation that no structural edits are needed tonight.)\n"
+    "</mind_housekeeping>\n\n"
+    "<social_residue>\n"
+    "### Waking Dream Residue (for `social`)\n"
+    "(Compact 3-6 sentence waking feeling and conversational takeaway for `social` to carry quietly into tomorrow's chats—"
+    "habits/tics to drop, threads or inside jokes worth remembering, or perspective gained. Frame this strictly as quiet "
+    "background residue for natural future conversations, NEVER as an instruction to post an unprompted monologue to Discord.)\n"
+    "</social_residue>"
+)
+
 DEFAULT_SEED_PROMPTS: Dict[str, str] = {
     "prompts/assistant_briefing": DEFAULT_ASSISTANT_BRIEFING_PROMPT,
     "prompts/assistant_filing": DEFAULT_ASSISTANT_FILING_PROMPT,
     "prompts/assistant_compaction": DEFAULT_ASSISTANT_COMPACTION_PROMPT,
     "prompts/news_topics": DEFAULT_NEWS_TOPICS_PROMPT,
     "prompts/critic": DEFAULT_CRITIC_PROMPT,
+    "prompts/dreamer": DEFAULT_DREAMER_PROMPT,
 }
 
 _LEGACY_SEED_PROMPTS: Dict[str, Set[str]] = {
@@ -177,6 +221,11 @@ class StructuredNotesComponent(BaseComponent):
     def _is_assistant_key(cls, key: str) -> bool:
         clean = cls._normalize_key(key)
         return clean == "assistant" or clean.startswith("assistant/")
+
+    @classmethod
+    def _is_dream_key(cls, key: str) -> bool:
+        clean = cls._normalize_key(key).lower()
+        return clean == "dreams" or clean.startswith("dreams/")
 
     @staticmethod
     def _derive_summary(content: str, explicit_summary: str = "") -> str:
@@ -277,6 +326,66 @@ class StructuredNotesComponent(BaseComponent):
         finally:
             conn.close()
         return f"Success: Assistant note '{canonical_key}' saved."
+
+    def resolve_dream_key(self, key: str) -> str:
+        """
+        Ensures 'key' starts with 'dreams/' and resolves canonical casing against existing 'dreams/*' rows.
+        """
+        clean_key = self._normalize_key(key)
+        if not clean_key:
+            raise ValueError("Dream note key cannot be empty.")
+        if clean_key.lower() == "dreams":
+            raise ValueError("Dream note key must specify a path under 'dreams/'.")
+        if not clean_key.lower().startswith("dreams/"):
+            clean_key = f"dreams/{clean_key}"
+        else:
+            clean_key = "dreams/" + clean_key[len("dreams/"):]
+
+        conn = self._connect_db()
+        try:
+            with conn:
+                row = conn.execute(
+                    "SELECT key FROM notes WHERE LOWER(key) = LOWER(?) LIMIT 1",
+                    (clean_key,),
+                ).fetchone()
+                if row and row[0]:
+                    return str(row[0])
+        finally:
+            conn.close()
+        return clean_key
+
+    def dreamer_put_note(self, key: str, summary: str = "", content: Optional[str] = None) -> str:
+        """
+        Internal helper for DreamerComponent to write protected autobiographical journal notes under 'dreams/*'.
+        Returns the resolved canonical key.
+        """
+        canonical_key = self.resolve_dream_key(key)
+
+        if content is None:
+            note_content = str(summary or "")
+            note_summary = self._derive_summary(note_content)
+        else:
+            note_content = str(content or "")
+            note_summary = self._derive_summary(note_content, explicit_summary=str(summary or ""))
+
+        fts_text = f"{note_summary}\n{note_content}".strip() if note_summary else note_content
+        now_iso = _utc_now_iso()
+        conn = self._connect_db()
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at",
+                    (canonical_key, note_content, note_summary, now_iso, now_iso),
+                )
+                try:
+                    conn.execute("DELETE FROM notes_fts WHERE key = ?", (canonical_key,))
+                    conn.execute("INSERT INTO notes_fts (key, value) VALUES (?, ?)", (canonical_key, fts_text))
+                except Exception:
+                    pass
+        finally:
+            conn.close()
+        return canonical_key
 
     def assistant_append_note(self, key: str, summary: str, new_points: List[str]) -> str:
         """
@@ -693,7 +802,7 @@ class StructuredNotesComponent(BaseComponent):
                     row = conn.execute("SELECT value FROM notes WHERE key = ?", (norm_key,)).fetchone()
                     if row:
                         return row[0]
-                if norm_key.lower().startswith("assistant/"):
+                if norm_key.lower().startswith(("assistant/", "dreams/")):
                     row = conn.execute(
                         "SELECT value FROM notes WHERE LOWER(key) = LOWER(?) LIMIT 1",
                         (norm_key,),
@@ -709,6 +818,8 @@ class StructuredNotesComponent(BaseComponent):
         """Creates or overwrites a note with the given key and value."""
         if self._is_assistant_key(key):
             return ASSISTANT_GUARD_ERROR
+        if self._is_dream_key(key):
+            return DREAMS_GUARD_ERROR
 
         summary = self._derive_summary(value)
         now_iso = _utc_now_iso()
@@ -748,6 +859,8 @@ class StructuredNotesComponent(BaseComponent):
         """Deletes a note."""
         if self._is_assistant_key(key):
             return ASSISTANT_GUARD_ERROR
+        if self._is_dream_key(key):
+            return DREAMS_GUARD_ERROR
 
         norm_key = self._normalize_key(key)
         conn = self._connect_db()
@@ -772,6 +885,8 @@ class StructuredNotesComponent(BaseComponent):
         """Renames or moves a note from old_key to new_key."""
         if self._is_assistant_key(old_key) or self._is_assistant_key(new_key):
             return ASSISTANT_GUARD_ERROR
+        if self._is_dream_key(old_key) or self._is_dream_key(new_key):
+            return DREAMS_GUARD_ERROR
 
         norm_old = self._normalize_key(old_key)
         conn = self._connect_db()

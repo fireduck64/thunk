@@ -1168,107 +1168,110 @@ class AgentCore:
         # Automatically wake the agent up on boot so it can process background tasks
         self.suspended.set()
 
-        while True:
-            print(f"  [Core:{self.thread_id}] Agent loop top")
-            # Wait until there's an explicit reason to run (like a user message or un-suspended state)
-            await self.suspended.wait()
-            # self.suspended.clear() # Clear the flag so it suspends again after processing
+        try:
+            while True:
+                print(f"  [Core:{self.thread_id}] Agent loop top")
+                # Wait until there's an explicit reason to run (like a user message or un-suspended state)
+                await self.suspended.wait()
+                # self.suspended.clear() # Clear the flag so it suspends again after processing
 
-            print(f"  [Core:{self.thread_id}] Doing things")
-                
-            try:
-                # 0. Drain any external messages that arrived while we were mid-turn
-                await self._drain_inbox()
-
-                # 4. Context Window Check
-                # We moved this to the TOP of the loop so it guarantees the context 
-                # is pruned before the LLM is called, preventing timeout death spirals.
-                await self.event_bus.publish("context_window_check", {"agent": self})
-
-                # Tell the logger exactly what we are sending to the LLM
-                await self.event_bus.publish("before_llm_call", {"agent": self, "messages": self.messages})
-                
-                wire_messages = self._prepare_llm_messages()
-                turn_boost_seq = self._boost_seq if self.is_boosted else None
-                turn_model = self.model
-                message = await self._call_llm_with_retries(wire_messages)
-
-                # Clear transient base64 images now that the LLM has seen them on this call
-                self._clear_ephemeral_images()
-                
-                # Tell the logger exactly what the LLM returned
-                # (We pass the reconstructed message instead of the raw stream)
-                await self.event_bus.publish("after_llm_call", {"agent": self, "response": message, "model": turn_model})
-                
-                # Convert the object to a dict safely to store in our messages list
-                msg_dict = {"role": "assistant", "model": turn_model}
-                reasoning_text = (
-                    getattr(message, "reasoning_content", None)
-                    or getattr(message, "reasoning", None)
-                    or self.last_reasoning
-                )
-                if reasoning_text:
-                    msg_dict["reasoning"] = str(reasoning_text)
-                if message.content:
-                    msg_dict["content"] = message.content
-                if message.tool_calls:
-                    # We have to keep the exact pydantic objects for tool calls for OpenAI compatibility
-                    msg_dict["tool_calls"] = message.tool_calls
+                print(f"  [Core:{self.thread_id}] Doing things")
                     
-                # OpenAI strictly forbids assistant messages with both null content AND no tool_calls,
-                # though it shouldn't happen, we provide a fallback empty string just in case
-                if "content" not in msg_dict and "tool_calls" not in msg_dict:
-                    msg_dict["content"] = ""
+                try:
+                    # 0. Drain any external messages that arrived while we were mid-turn
+                    await self._drain_inbox()
+
+                    # 4. Context Window Check
+                    # We moved this to the TOP of the loop so it guarantees the context 
+                    # is pruned before the LLM is called, preventing timeout death spirals.
+                    await self.event_bus.publish("context_window_check", {"agent": self})
+
+                    # Tell the logger exactly what we are sending to the LLM
+                    await self.event_bus.publish("before_llm_call", {"agent": self, "messages": self.messages})
                     
-                await self._append_message(msg_dict)
+                    wire_messages = self._prepare_llm_messages()
+                    turn_boost_seq = self._boost_seq if self.is_boosted else None
+                    turn_model = self.model
+                    message = await self._call_llm_with_retries(wire_messages)
 
-                if reasoning_text and not self.debug_stream:
-                    print(f"[Agent Thinking:{self.thread_id}]: {reasoning_text}", flush=True)
-                
-                # 2. Check for Tool Calls
-                if message.tool_calls:
-                    for tool_call in message.tool_calls:
-                        print(f"\n[Tool Execution:{self.thread_id}] -> {tool_call.function.name}({tool_call.function.arguments})")
+                    # Clear transient base64 images now that the LLM has seen them on this call
+                    self._clear_ephemeral_images()
+                    
+                    # Tell the logger exactly what the LLM returned
+                    # (We pass the reconstructed message instead of the raw stream)
+                    await self.event_bus.publish("after_llm_call", {"agent": self, "response": message, "model": turn_model})
+                    
+                    # Convert the object to a dict safely to store in our messages list
+                    msg_dict = {"role": "assistant", "model": turn_model}
+                    reasoning_text = (
+                        getattr(message, "reasoning_content", None)
+                        or getattr(message, "reasoning", None)
+                        or self.last_reasoning
+                    )
+                    if reasoning_text:
+                        msg_dict["reasoning"] = str(reasoning_text)
+                    if message.content:
+                        msg_dict["content"] = message.content
+                    if message.tool_calls:
+                        # We have to keep the exact pydantic objects for tool calls for OpenAI compatibility
+                        msg_dict["tool_calls"] = message.tool_calls
                         
-                        result = await self.execute_tool(
-                            name=tool_call.function.name, 
-                            args_str=tool_call.function.arguments
-                        )
+                    # OpenAI strictly forbids assistant messages with both null content AND no tool_calls,
+                    # though it shouldn't happen, we provide a fallback empty string just in case
+                    if "content" not in msg_dict and "tool_calls" not in msg_dict:
+                        msg_dict["content"] = ""
                         
-                        print(f"[Tool Result:{self.thread_id}] -> {result}\n")
-                        
-                        # Add tool result back to the context
-                        tool_msg = {
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "name": tool_call.function.name,
-                            "content": result
-                        }
-                        if self.pending_tool_images:
-                            tool_msg["_images"] = list(self.pending_tool_images)
-                            self.pending_tool_images.clear()
-                        await self._append_message(tool_msg)
-                        
-                    # Set the flag so it loops immediately to see tool results
-                    self.suspended.set()
-                    # We do NOT 'continue' here because we still need to run 
-                    # the context window checks and trigger other event hooks!
+                    await self._append_message(msg_dict)
 
-                # 3. Check for standard text output
-                if message.content:
-                    print(f"[Agent Monologue:{self.thread_id}]: {message.content}")
+                    if reasoning_text and not self.debug_stream:
+                        print(f"[Agent Thinking:{self.thread_id}]: {reasoning_text}", flush=True)
+                    
+                    # 2. Check for Tool Calls
+                    if message.tool_calls:
+                        for tool_call in message.tool_calls:
+                            print(f"\n[Tool Execution:{self.thread_id}] -> {tool_call.function.name}({tool_call.function.arguments})")
+                            
+                            result = await self.execute_tool(
+                                name=tool_call.function.name, 
+                                args_str=tool_call.function.arguments
+                            )
+                            
+                            print(f"[Tool Result:{self.thread_id}] -> {result}\n")
+                            
+                            # Add tool result back to the context
+                            tool_msg = {
+                                "role": "tool",
+                                "tool_call_id": tool_call.id,
+                                "name": tool_call.function.name,
+                                "content": result
+                            }
+                            if self.pending_tool_images:
+                                tool_msg["_images"] = list(self.pending_tool_images)
+                                self.pending_tool_images.clear()
+                            await self._append_message(tool_msg)
+                            
+                        # Set the flag so it loops immediately to see tool results
+                        self.suspended.set()
+                        # We do NOT 'continue' here because we still need to run 
+                        # the context window checks and trigger other event hooks!
 
-                if turn_boost_seq is not None:
-                    await self._record_boost_turn_completed(expected_seq=turn_boost_seq)
+                    # 3. Check for standard text output
+                    if message.content:
+                        print(f"[Agent Monologue:{self.thread_id}]: {message.content}")
 
-                # 4. Apply post-turn no-tool-call & length-truncation circuit breaker (WP2.1 & WP2.2)
-                await self._handle_post_turn_loop_control(message)
+                    if turn_boost_seq is not None:
+                        await self._record_boost_turn_completed(expected_seq=turn_boost_seq)
 
-            except Exception as e:
-                print(f"[Core Error] LLM Call Failed: {e}")
-                import traceback
-                traceback.print_exc()
-                await asyncio.sleep(5) # Prevent tight error loops
+                    # 4. Apply post-turn no-tool-call & length-truncation circuit breaker (WP2.1 & WP2.2)
+                    await self._handle_post_turn_loop_control(message)
+
+                except Exception as e:
+                    print(f"[Core Error] LLM Call Failed: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    await asyncio.sleep(5) # Prevent tight error loops
+        finally:
+            await self.event_bus.publish("agent_stopped", {"agent": self})
 
     async def _drain_inbox(self):
         """Drains all queued external messages at a safe boundary between turns, batching subconscious recall."""
