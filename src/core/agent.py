@@ -11,9 +11,9 @@ from openai.types.chat.chat_completion_message import ChatCompletionMessage
 from openai.types.chat.chat_completion_message_tool_call import ChatCompletionMessageToolCall, Function
 
 from src.core.events import EventBus
-from src.core.gemini_client import GeminiOpenAIClientAdapter
+from src.core.llm import accumulate_llm_stream, build_llm_client
 from src.utils.config import load_config
-from src.utils.metrics import MetricSpan, count_tokens, extract_chunk_usage, infer_exec_location
+from src.utils.metrics import MetricSpan, count_tokens, infer_exec_location
 from src.components.base import BaseComponent
 from src.utils.schema import function_to_schema
 
@@ -101,36 +101,28 @@ class AgentCore:
     ) -> tuple[object, str]:
         prov = (provider or "openai").strip().lower()
         llm_cfg = self.config.get("llm", {})
-        if prov == "gemini":
-            gemini_key = (
-                section_cfg.get("gemini_api_key")
-                or section_cfg.get("api_key")
-                or self.config.get("oracle", {}).get("gemini_api_key")
-                or llm_cfg.get("gemini_api_key")
-                or llm_cfg.get("api_key")
-            )
-            client = GeminiOpenAIClientAdapter(
-                api_key=gemini_key,
-                default_headers=default_headers,
-            )
-            return client, "cloud"
-
-        # Initialize OpenAI Client (Compatible with standard endpoints and Ollama)
-        # We disable the local client timeout entirely (timeout=None)
-        # and rely on the streaming keep-alive to bypass Nginx timeouts.
-        api_url = section_cfg.get("api_url") or llm_cfg["api_url"]
+        api_url = section_cfg.get("api_url") or llm_cfg.get("api_url")
         api_key = (
             section_cfg["api_key"]
             if "api_key" in section_cfg and section_cfg["api_key"] is not None
-            else llm_cfg["api_key"]
+            else llm_cfg.get("api_key")
         )
-        client = AsyncOpenAI(
-            base_url=api_url,
+        gemini_key = (
+            section_cfg.get("gemini_api_key")
+            or section_cfg.get("api_key")
+            or self.config.get("oracle", {}).get("gemini_api_key")
+            or llm_cfg.get("gemini_api_key")
+            or llm_cfg.get("api_key")
+        )
+        return build_llm_client(
+            self.config,
+            provider=prov,
+            api_url=api_url,
             api_key=api_key,
-            default_headers=default_headers,
-            timeout=None,
+            gemini_api_key=gemini_key,
+            stateless=False,
+            extra_headers=default_headers,
         )
-        return client, infer_exec_location(api_url)
 
     @property
     def is_boosted(self) -> bool:
@@ -722,137 +714,29 @@ class AgentCore:
 
     async def _accumulate_stream(self, stream) -> ChatCompletionMessage:
         """
-        Consumes an OpenAI async stream chunk-by-chunk to prevent proxy timeouts,
-        then reconstructs and returns the final parsed ChatCompletionMessage
-        (preserving separate reasoning/thinking text when emitted by the model).
+        Consumes an async LLM stream chunk-by-chunk via the shared `accumulate_llm_stream` helper,
+        updates per-turn telemetry attributes on `self`, and promotes any literal `[Called tool ...]`
+        fallback calls into real `ChatCompletionMessageToolCall` objects.
         """
-        content = ""
-        reasoning = ""
-        tool_calls_dict = {}
-        finish_reason = None
-        t0 = time.perf_counter()
-        ttft_ms = None
-        usage_dict = None
-        streamed_reasoning = False
-        streamed_content = False
-        
-        async for chunk in stream:
-            parsed_usage = extract_chunk_usage(chunk, prev_usage=usage_dict)
-            if parsed_usage is not None:
-                usage_dict = parsed_usage
+        res = await accumulate_llm_stream(
+            stream,
+            debug_stream=self.debug_stream,
+            stream_thread_id=self.thread_id,
+            strip_all_think_blocks=False,
+            agent=self,
+        )
+        self.last_finish_reason = res.finish_reason
+        self.last_ttft_ms = res.ttft_ms
+        self.last_usage = res.usage if res.usage else None
+        self.last_reasoning = res.reasoning
 
-            if not chunk.choices:
-                continue
-                
-            if chunk.choices[0].finish_reason:
-                finish_reason = chunk.choices[0].finish_reason
-
-            delta = chunk.choices[0].delta
-
-            delta_reasoning = (
-                getattr(delta, "reasoning_content", None)
-                or getattr(delta, "reasoning", None)
-            )
-            if not delta_reasoning:
-                extra = getattr(delta, "model_extra", None)
-                if isinstance(extra, dict):
-                    delta_reasoning = extra.get("reasoning_content") or extra.get("reasoning")
-            if delta_reasoning:
-                if ttft_ms is None:
-                    ttft_ms = (time.perf_counter() - t0) * 1000.0
-                reasoning_chunk = str(delta_reasoning)
-                reasoning += reasoning_chunk
-                if self.debug_stream:
-                    if not streamed_reasoning:
-                        print(f"\n[Thinking:{self.thread_id}] ", end="", flush=True)
-                        streamed_reasoning = True
-                    print(reasoning_chunk, end="", flush=True)
-            
-            if delta.content:
-                if ttft_ms is None:
-                    ttft_ms = (time.perf_counter() - t0) * 1000.0
-                content += delta.content
-                if self.debug_stream:
-                    if streamed_reasoning and not streamed_content:
-                        print(f"\n[Monologue:{self.thread_id}] ", end="", flush=True)
-                    streamed_content = True
-                    print(delta.content, end="", flush=True)
-                
-            if delta.tool_calls:
-                if ttft_ms is None:
-                    ttft_ms = (time.perf_counter() - t0) * 1000.0
-                for tc in delta.tool_calls:
-                    idx = tc.index
-                    if idx not in tool_calls_dict:
-                        tool_calls_dict[idx] = {
-                            "id": tc.id,
-                            "type": "function",
-                            "function": {"name": tc.function.name, "arguments": ""},
-                            "thought_signature": getattr(tc, "thought_signature", None),
-                        }
-                    if getattr(tc, "thought_signature", None) and not tool_calls_dict[idx].get("thought_signature"):
-                        tool_calls_dict[idx]["thought_signature"] = getattr(tc, "thought_signature", None)
-                    if tc.function.arguments:
-                        tool_calls_dict[idx]["function"]["arguments"] += tc.function.arguments
-
-        # Fallback: if a model emitted leading inline <think>...</think> tags inside content
-        # instead of a separate delta.reasoning / delta.reasoning_content field, split it cleanly.
-        if not reasoning and content:
-            m_think = re.match(r"^\s*<think>(.*?)</think>\s*(.*)$", content, flags=re.DOTALL | re.IGNORECASE)
-            if m_think:
-                extracted_thought = m_think.group(1).strip()
-                if extracted_thought:
-                    reasoning = extracted_thought
-                content = m_think.group(2)
-
-        clean_reasoning = reasoning.strip() or None
-        self.last_finish_reason = finish_reason
-        self.last_ttft_ms = ttft_ms
-        self.last_usage = usage_dict
-        self.last_reasoning = clean_reasoning
-
-        tool_calls = []
-        if tool_calls_dict:
-            # Sort by index to ensure order is preserved
-            for idx in sorted(tool_calls_dict.keys()):
-                tc_data = tool_calls_dict[idx]
-                if finish_reason == "length":
-                    # Discard truncated tool calls with incomplete JSON arguments
-                    try:
-                        if not tc_data["function"]["name"]:
-                            continue
-                        json.loads(tc_data["function"]["arguments"] or "{}")
-                    except Exception:
-                        print(f"\n[Core Warning] Dropping truncated tool call '{tc_data['function']['name']}' due to max_output_tokens limit.")
-                        continue
-                tc_obj = ChatCompletionMessageToolCall(
-                    id=tc_data["id"],
-                    type="function",
-                    function=Function(
-                        name=tc_data["function"]["name"], 
-                        arguments=tc_data["function"]["arguments"]
-                    )
-                )
-                if tc_data.get("thought_signature"):
-                    tc_obj._thought_signature = tc_data["thought_signature"]
-                tool_calls.append(tc_obj)
-
-        if self.debug_stream and (streamed_reasoning or streamed_content):
-            print(flush=True) # Print a final newline after the stream finishes
-
-        if not tool_calls and content and "[Called tool " in content:
-            content, recovered_tcs = self._recover_text_tool_calls(content)
+        if not res.tool_calls and res.text and "[Called tool " in res.text:
+            cleaned_text, recovered_tcs = self._recover_text_tool_calls(res.text)
+            res.text = cleaned_text
             if recovered_tcs:
-                tool_calls = recovered_tcs
+                res.tool_calls = recovered_tcs
 
-        msg_kwargs: dict = {
-            "role": "assistant",
-            "content": content if content else None,
-            "tool_calls": tool_calls if tool_calls else None,
-        }
-        if clean_reasoning:
-            msg_kwargs["reasoning_content"] = clean_reasoning
-        return ChatCompletionMessage(**msg_kwargs)
+        return res.to_chat_completion_message()
 
     def _recover_text_tool_calls(self, content: str) -> tuple[str, list[ChatCompletionMessageToolCall]]:
         """

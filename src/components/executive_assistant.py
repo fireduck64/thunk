@@ -6,8 +6,6 @@ import os
 import re
 import time
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
-from openai import AsyncOpenAI
-
 from src.components.base import BaseComponent
 from src.components.notes import (
     DEFAULT_ASSISTANT_BRIEFING_PROMPT,
@@ -15,11 +13,10 @@ from src.components.notes import (
     DEFAULT_ASSISTANT_FILING_PROMPT,
     StructuredNotesComponent,
 )
+from src.core.llm import build_llm_client, complete_stateless
 from src.utils.config import load_config
 from src.utils.metrics import (
     MetricSpan,
-    count_tokens,
-    extract_chunk_usage,
     infer_exec_location,
     resolve_metrics_dir,
 )
@@ -198,14 +195,13 @@ class ExecutiveAssistantComponent(BaseComponent):
             or os.path.join(resolve_metrics_dir(), "ea_briefings.jsonl")
         )
 
-        self.client = AsyncOpenAI(
-            base_url=self.api_base,
+        self.client, _ = build_llm_client(
+            self.config,
+            provider=ea_cfg.get("provider") or sub_cfg.get("provider", "openai"),
+            api_url=self.api_base,
             api_key=self.api_key,
-            default_headers={
-                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-executive_assistant",
-                "X-Cache-Scope": "stateless",
-            },
-            timeout=None,
+            agent_id=f"{self.agent_name}-{self.thread_id}-executive_assistant",
+            stateless=True,
         )
 
         self.notes_comp: Optional[StructuredNotesComponent] = notes_comp
@@ -858,7 +854,8 @@ class ExecutiveAssistantComponent(BaseComponent):
         user_prompt: str,
         max_tokens: int,
         span_type: str,
-        disable_thinking: bool = False,
+        disable_thinking: bool = True,
+        span_callback: Optional[Any] = None,
     ) -> str:
         agent_obj = getattr(self, "agent", None)
         agent_name = getattr(agent_obj, "name", None) or self.agent_name
@@ -869,7 +866,6 @@ class ExecutiveAssistantComponent(BaseComponent):
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ]
-        req_text = f"{system_prompt}\n{user_prompt}"
 
         with MetricSpan(
             operation="llm_call",
@@ -880,77 +876,23 @@ class ExecutiveAssistantComponent(BaseComponent):
             model=self.model,
             exec_location=exec_loc,
         ) as span:
-            span.inc("request_tokens", count_tokens(req_text, agent=agent_obj))
-            span.inc("request_bytes", len(req_text.encode("utf-8")))
-
-            with span.subtimer("llm_call_ms"):
-                create_kwargs: Dict[str, Any] = {
-                    "model": self.model,
-                    "messages": messages,
-                    "temperature": 0.2,
-                    "max_tokens": max_tokens,
-                    "stream": True,
-                    "stream_options": {"include_usage": True},
-                }
-                if disable_thinking:
-                    create_kwargs["extra_body"] = {
-                        "think": False,
-                        "reasoning_effort": "none",
-                    }
-                create_call = self.client.chat.completions.create(**create_kwargs)
-                resp = await create_call if inspect.isawaitable(create_call) else create_call
-
-                content = ""
-                usage = None
-                finish_reason: Optional[str] = None
-                self.last_finish_reason = None
-                if hasattr(resp, "__aiter__"):
-                    async for chunk in resp:
-                        parsed_usage = extract_chunk_usage(chunk, prev_usage=usage)
-                        if parsed_usage is not None:
-                            usage = parsed_usage
-                        if getattr(chunk, "choices", None) and chunk.choices:
-                            ch0 = chunk.choices[0]
-                            fr = getattr(ch0, "finish_reason", None)
-                            if fr:
-                                finish_reason = str(fr)
-                            if getattr(ch0, "delta", None) and getattr(ch0.delta, "content", None):
-                                content += ch0.delta.content
-                elif hasattr(resp, "choices") and resp.choices:
-                    ch0 = resp.choices[0]
-                    if isinstance(ch0, dict):
-                        fr = ch0.get("finish_reason")
-                        content = str(ch0.get("message", {}).get("content") or "")
-                    else:
-                        fr = getattr(ch0, "finish_reason", None)
-                        msg = getattr(ch0, "message", None)
-                        if msg is not None and getattr(msg, "content", None):
-                            content = str(msg.content)
-                    if fr:
-                        finish_reason = str(fr)
-                elif isinstance(resp, str):
-                    content = resp
-
-            content = re.sub(r"<think>.*?</think>", "", content or "", flags=re.DOTALL).strip()
-            if "<think>" in content:
-                content = content.split("<think>", 1)[0].strip()
-                finish_reason = finish_reason or "length"
-
-            self.last_usage = usage
-            self.last_finish_reason = finish_reason
-            if usage:
-                if usage.get("prompt_tokens"):
-                    span.set_counter("request_tokens", int(usage["prompt_tokens"]))
-                if usage.get("cached_tokens") is not None:
-                    span.set_counter("cached_tokens", int(usage["cached_tokens"]))
-                if usage.get("thinking_tokens") is not None:
-                    span.set_counter("thinking_tokens", int(usage["thinking_tokens"]))
-            span.inc(
-                "response_tokens",
-                (usage or {}).get("completion_tokens") or count_tokens(content, agent=agent_obj),
+            self.last_finish_reason = None
+            res = await complete_stateless(
+                self.client,
+                model=self.model,
+                messages=messages,
+                temperature=0.2,
+                max_tokens=max_tokens,
+                thinking="off" if disable_thinking else "default",
+                agent_id=f"{agent_name}-{thread_id}-executive_assistant",
+                span=span,
+                agent=agent_obj,
             )
-            span.inc("response_bytes", len((content or "").encode("utf-8")))
-            return content
+            self.last_usage = res.usage or None
+            self.last_finish_reason = res.finish_reason
+            if span_callback is not None:
+                span_callback(span, res.text, res.finish_reason)
+            return res.text
 
     def _get_core_summary(self) -> str:
         if self.memory_comp is not None and hasattr(self.memory_comp, "_get_core_summary"):
@@ -1099,12 +1041,26 @@ class ExecutiveAssistantComponent(BaseComponent):
                     time.time() + self.compaction_note_cooldown_sec
                 )
 
+        def _record_compaction_outcome(span: MetricSpan, text_out: str, fr: Optional[str]) -> None:
+            cand = self._strip_thinking_and_fences(text_out)
+            n_c = len(cand)
+            if not cand or cand.upper() == "NONE" or n_c < 100:
+                span.set_field("compaction_status", "too_short")
+            elif fr == "length" or self._looks_truncated_markdown(cand):
+                span.set_field("compaction_status", "truncated")
+            elif n_c >= old_chars or (n_c > self.max_note_chars and n_c > int(old_chars * 0.9)):
+                span.set_field("compaction_status", "no_shrink")
+            else:
+                span.set_field("compaction_status", "ok")
+
         try:
             raw_compacted = await self._call_llm(
                 system_prompt=compaction_instructions,
                 user_prompt=user_prompt,
                 max_tokens=self.max_filing_tokens,
                 span_type="assistant_note_compaction",
+                disable_thinking=True,
+                span_callback=_record_compaction_outcome,
             )
         except Exception as e:
             _mark_cooldown()

@@ -9,10 +9,10 @@ import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from google import genai
-from google.genai import types
 
 from src.components.base import BaseComponent
 from src.components.notes import DEFAULT_DREAMER_PROMPT, StructuredNotesComponent
+from src.core.llm import complete_stateless, resolve_gemini_api_key
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan, count_tokens
 
@@ -1203,7 +1203,6 @@ class DreamerComponent(BaseComponent):
             ) as span:
                 user_prompt = prep["user_prompt"]
                 system_prompt = prep["system_prompt"]
-                span.inc("request_bytes", len((system_prompt + "\n" + user_prompt).encode("utf-8")))
                 span.set_field("squeeze_pass", prep["squeeze_pass"])
                 span.inc("recent_rows", prep["recent_rows"])
                 span.inc("historical_rows", prep["historical_rows"])
@@ -1215,77 +1214,37 @@ class DreamerComponent(BaseComponent):
                     print(f"[Dreamer] Warning: {err_msg}")
                     return {"status": "error", "error": err_msg, "date": today_str}
 
-                gen_cfg_kwargs: Dict[str, Any] = {
-                    "system_instruction": system_prompt,
-                    "temperature": self.temperature,
-                    "max_output_tokens": self.max_output_tokens,
-                    "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
-                }
-                if self.thinking_level in _VALID_THINKING_LEVELS:
-                    # Gemini 4 SDK rule: pass thinking_level ONLY, never thinking_budget
-                    gen_cfg_kwargs["thinking_config"] = types.ThinkingConfig(
-                        thinking_level=self.thinking_level
+                try:
+                    llm_res = await complete_stateless(
+                        self.client,
+                        model=self.model,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        max_tokens=self.max_output_tokens,
+                        temperature=self.temperature,
+                        thinking=self.thinking_level or "default",
+                        agent_id=f"{agent_name}-{self.thread_id}-dreamer",
+                        retries=2,
+                        retry_base_delay=self.retry_delay_sec,
+                        precounted_request_tokens=int(prep["estimated_input_tokens"]),
+                        span=span,
+                        agent=agent_obj,
                     )
-
-                response = None
-                last_err: Optional[Exception] = None
-                for attempt in range(2):
-                    try:
-                        with span.subtimer("llm_call_ms"):
-                            response = await self.client.aio.models.generate_content(
-                                model=self.model,
-                                contents=user_prompt,
-                                config=types.GenerateContentConfig(**gen_cfg_kwargs),
-                            )
-                        break
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as e:
-                        last_err = e
-                        print(f"[Dreamer] Cloud call attempt {attempt + 1}/2 failed: {e}")
-                        if attempt == 0:
-                            span.inc("retries", 1)
-                            if self.retry_delay_sec > 0:
-                                await asyncio.sleep(self.retry_delay_sec)
-
-                if response is None:
-                    span.fail()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
                     self._cooldown_failed_date = today_str
-                    err_str = str(last_err) if last_err else "Unknown Gemini error"
+                    err_str = str(e)
                     print(
                         f"[Dreamer] Warning: Dream cycle aborted after 2 failed attempts "
                         f"(cursors and notes left untouched): {err_str}"
                     )
                     return {"status": "error", "error": err_str, "date": today_str}
 
-                raw_text = self._extract_response_text(response)
-                finish_reason = self._extract_finish_reason(response)
-                if finish_reason:
-                    span.set_field("finish_reason", finish_reason)
-                    if "MAX_TOKENS" in finish_reason.upper() or "LENGTH" in finish_reason.upper():
-                        print(
-                            f"[Dreamer] Warning: Gemini dream response hit max_output_tokens={self.max_output_tokens} "
-                            f"(finish_reason={finish_reason})."
-                        )
-
-                usage_meta = getattr(response, "usage_metadata", None)
-                req_tok = getattr(usage_meta, "prompt_token_count", None) if usage_meta else None
-                resp_tok = getattr(usage_meta, "candidates_token_count", None) if usage_meta else None
-                cached_tok = getattr(usage_meta, "cached_content_token_count", None) if usage_meta else None
-                thought_tok = getattr(usage_meta, "thoughts_token_count", None) if usage_meta else None
-
-                if req_tok is None:
-                    req_tok = int(prep["estimated_input_tokens"])
-                if resp_tok is None:
-                    resp_tok = self._count_tok(raw_text)
-
-                span.inc("request_tokens", int(req_tok))
-                span.inc("response_tokens", int(resp_tok))
-                if cached_tok is not None:
-                    span.inc("cached_tokens", int(cached_tok))
-                if thought_tok is not None:
-                    span.inc("thinking_tokens", int(thought_tok))
-                span.inc("response_bytes", len(raw_text.encode("utf-8")))
+                raw_text = llm_res.text
+                finish_reason = llm_res.finish_reason
 
                 note_key = self._choose_dream_note_key(today_str, force=force)
                 sections = parse_dream_sections(raw_text, note_key=note_key)

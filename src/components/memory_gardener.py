@@ -2,12 +2,11 @@ import json
 import re
 import time
 from typing import Any, Dict, List, Optional
-from openai import AsyncOpenAI
-
 from src.components.base import BaseComponent
 from src.components.vector_memory import is_valid_qdrant_point_id
+from src.core.llm import build_llm_client, complete_stateless
 from src.utils.config import load_config
-from src.utils.metrics import MetricSpan, count_tokens, extract_chunk_usage, infer_exec_location
+from src.utils.metrics import MetricSpan, infer_exec_location
 
 
 class MemoryGardenerComponent(BaseComponent):
@@ -65,14 +64,13 @@ class MemoryGardenerComponent(BaseComponent):
             int(gardener_cfg.get("candidates_per_pass", candidates_per_pass)),
         )
 
-        self.client = AsyncOpenAI(
-            base_url=self.api_url,
+        self.client, _ = build_llm_client(
+            self.config,
+            provider=gardener_cfg.get("provider") or sub_cfg.get("provider", "openai"),
+            api_url=self.api_url,
             api_key=self.api_key,
-            default_headers={
-                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-memory_gardener",
-                "X-Cache-Scope": "stateless",
-            },
-            timeout=None,
+            agent_id=f"{self.agent_name}-{self.thread_id}-memory_gardener",
+            stateless=True,
         )
 
         self.spreading_comp = spreading_comp
@@ -369,45 +367,18 @@ class MemoryGardenerComponent(BaseComponent):
             f"{entries_text}"
         )
 
-        span.inc("request_tokens", count_tokens(prompt))
-        span.inc("request_bytes", len(prompt.encode("utf-8")))
-
-        with span.subtimer("llm_call_ms"):
-            stream = await self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2,
-                max_tokens=self.max_output_tokens,
-                stream=True,
-                stream_options={"include_usage": True},
-            )
-            resp_text = ""
-            usage = None
-            async for chunk in stream:
-                parsed_usage = extract_chunk_usage(chunk, prev_usage=usage)
-                if parsed_usage is not None:
-                    usage = parsed_usage
-                if (
-                    chunk.choices
-                    and chunk.choices[0].delta
-                    and chunk.choices[0].delta.content
-                ):
-                    resp_text += chunk.choices[0].delta.content
-
-        resp_text = re.sub(r"<think>.*?</think>", "", resp_text or "", flags=re.DOTALL).strip()
-        if "<think>" in resp_text:
-            resp_text = resp_text.split("<think>", 1)[0].strip()
-
-        if usage:
-            if usage.get("prompt_tokens"):
-                span.set_counter("request_tokens", int(usage["prompt_tokens"]))
-            if usage.get("cached_tokens") is not None:
-                span.set_counter("cached_tokens", int(usage["cached_tokens"]))
-            if usage.get("thinking_tokens") is not None:
-                span.set_counter("thinking_tokens", int(usage["thinking_tokens"]))
-        span.inc("response_tokens", (usage or {}).get("completion_tokens") or count_tokens(resp_text))
-        span.inc("response_bytes", len(resp_text.encode("utf-8")))
-        return self._parse_merge_json(resp_text)
+        res = await complete_stateless(
+            self.client,
+            model=self.model_name,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+            max_tokens=self.max_output_tokens,
+            thinking="off",
+            agent_id=f"{self.agent_name}-{self.thread_id}-memory_gardener",
+            span=span,
+            agent=getattr(self, "agent", None),
+        )
+        return self._parse_merge_json(res.text)
 
     async def run_gardening_pass(self) -> Dict[str, Any]:
         """Executes a single Layer-1-driven semantic deduplication pass (Daemon 1: Clutter Merger)."""

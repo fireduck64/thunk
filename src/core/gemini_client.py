@@ -81,6 +81,10 @@ class GeminiOpenAIClientAdapter:
             stream: bool = True,
             **kwargs: Any,
         ) -> AsyncIterator[_StreamChunk]:
+            extra_body = kwargs.get("extra_body") if isinstance(kwargs.get("extra_body"), dict) else {}
+            thinking_level = kwargs.get("thinking_level") or extra_body.get("thinking_level")
+            think_flag = extra_body.get("think") if "think" in extra_body else None
+            google_search = bool(kwargs.get("google_search") or extra_body.get("google_search"))
             return self._adapter._stream_completion(
                 model=model,
                 messages=messages,
@@ -88,6 +92,9 @@ class GeminiOpenAIClientAdapter:
                 tool_choice=tool_choice,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                thinking_level=str(thinking_level).strip().upper() if thinking_level else None,
+                disable_thinking=(think_flag is False),
+                google_search=google_search,
             )
 
     @staticmethod
@@ -307,6 +314,9 @@ class GeminiOpenAIClientAdapter:
         tool_choice: Optional[str] = None,
         max_tokens: Optional[int] = None,
         temperature: Optional[float] = None,
+        thinking_level: Optional[str] = None,
+        disable_thinking: bool = False,
+        google_search: bool = False,
     ) -> AsyncIterator[_StreamChunk]:
         system_instruction, contents = self._convert_messages(messages)
         gemini_tools = (
@@ -314,11 +324,18 @@ class GeminiOpenAIClientAdapter:
             if (tools and tool_choice != "none")
             else None
         )
+        if google_search and not gemini_tools:
+            gemini_tools = [types.Tool(google_search=types.GoogleSearch())]
 
         config_kwargs: Dict[str, Any] = {
             "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
-            "thinking_config": types.ThinkingConfig(include_thoughts=True),
         }
+        if thinking_level in ("LOW", "MEDIUM", "HIGH"):
+            # Gemini 4 rule: pass thinking_level only, never thinking_budget
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=thinking_level)
+        elif not disable_thinking:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(include_thoughts=True)
+
         if system_instruction:
             config_kwargs["system_instruction"] = system_instruction
         if gemini_tools:

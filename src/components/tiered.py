@@ -11,6 +11,7 @@ from typing import List, Dict, Callable, Any
 from openai.types.chat.chat_completion_message_tool_call import ChatCompletionMessageToolCall, Function
 from transformers import AutoTokenizer
 from src.components.base import BaseComponent
+from src.core.llm import complete_stateless
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan, count_tokens, infer_exec_location, set_shared_tokenizer
 
@@ -778,29 +779,20 @@ class TieredMemoryComponent(BaseComponent):
         ) as span:
             span.inc("evicted_messages", num_to_evict)
             span.inc("evicted_tokens", accumulated_tokens)
-            span.inc("request_tokens", count_tokens(prompt, tokenizer=self.tokenizer))
-            span.inc("request_bytes", len(prompt.encode("utf-8")))
-
             for attempt in range(self.max_retries):
                 try:
-                    with span.subtimer("llm_call_ms"):
-                        create_kwargs: Dict[str, Any] = {
-                            "model": agent.model,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "max_tokens": self.max_summary_tokens,
-                            "extra_headers": {
-                                "X-Agent-ID": f"{agent_name}-{thread_id}-memory",
-                                "X-Cache-Scope": "stateless",
-                            },
-                            "stream": True,
-                            "stream_options": {"include_usage": True},
-                        }
-                        response_stream = await agent.client.chat.completions.create(**create_kwargs)
-                        message = await agent._accumulate_stream(response_stream)
-                    raw_summary = re.sub(r"<think>.*?</think>", "", message.content or "", flags=re.DOTALL).strip()
-                    if "<think>" in raw_summary:
-                        raw_summary = raw_summary.split("<think>", 1)[0].strip()
-                    candidate_summary = raw_summary
+                    res = await complete_stateless(
+                        agent.client,
+                        model=agent.model,
+                        messages=[{"role": "user", "content": prompt}],
+                        max_tokens=self.max_summary_tokens,
+                        agent_id=f"{agent_name}-{thread_id}-memory",
+                        retries=1,
+                        span=span,
+                        agent=agent,
+                        tokenizer=self.tokenizer,
+                    )
+                    candidate_summary = res.text.strip()
                     if not candidate_summary:
                         raise ValueError("Refusing to overwrite core_summary with an empty summary.")
                     new_summary = candidate_summary
@@ -824,16 +816,6 @@ class TieredMemoryComponent(BaseComponent):
                     flush=True,
                 )
                 sys.exit(1)
-
-            usage = getattr(agent, "last_usage", None) or {}
-            if usage.get("prompt_tokens"):
-                span.set_counter("request_tokens", int(usage["prompt_tokens"]))
-            if usage.get("cached_tokens") is not None:
-                span.set_counter("cached_tokens", int(usage["cached_tokens"]))
-            if usage.get("thinking_tokens") is not None:
-                span.set_counter("thinking_tokens", int(usage["thinking_tokens"]))
-            span.inc("response_tokens", usage.get("completion_tokens") or count_tokens(new_summary, tokenizer=self.tokenizer))
-            span.inc("response_bytes", len(new_summary.encode("utf-8")))
 
             # Atomically save the new summary, append to history, and advance last_compacted_id
             with span.subtimer("db_save_ms"):

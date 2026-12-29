@@ -8,15 +8,11 @@ import sqlite3
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
-from openai import AsyncOpenAI
-
 from src.components.base import BaseComponent
-from src.core.gemini_client import GeminiOpenAIClientAdapter
+from src.core.llm import build_llm_client, complete_stateless
 from src.utils.config import load_config
 from src.utils.metrics import (
     MetricSpan,
-    count_tokens,
-    extract_chunk_usage,
     infer_exec_location,
 )
 
@@ -1212,7 +1208,7 @@ class BeliefArchivist:
             self.exec_location = (
                 "cloud" if self.provider == "gemini" else infer_exec_location(self.api_url)
             )
-        elif self.provider == "gemini":
+        else:
             gemini_key = (
                 bg_cfg.get("gemini_api_key")
                 or (bg_cfg.get("api_key") if bg_cfg.get("api_key") else None)
@@ -1221,19 +1217,15 @@ class BeliefArchivist:
                 or llm_cfg.get("api_key")
                 or "gemini"
             )
-            self.client = GeminiOpenAIClientAdapter(
-                api_key=gemini_key,
-                default_headers=self.extra_headers,
-            )
-            self.exec_location = "cloud"
-        else:
-            self.client = AsyncOpenAI(
-                base_url=self.api_url,
+            self.client, self.exec_location = build_llm_client(
+                self.config,
+                provider=self.provider,
+                api_url=self.api_url,
                 api_key=self.api_key or "ollama",
-                default_headers=self.extra_headers,
-                timeout=None,
+                gemini_api_key=gemini_key,
+                stateless=True,
+                extra_headers=self.extra_headers,
             )
-            self.exec_location = infer_exec_location(self.api_url)
 
         self.log_file = log_file
         self.audit_callback = audit_callback
@@ -1309,7 +1301,6 @@ class BeliefArchivist:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ]
-        req_text = f"{system_prompt}\n{user_prompt}"
 
         with MetricSpan(
             operation="llm_call",
@@ -1320,78 +1311,23 @@ class BeliefArchivist:
             model=self.model,
             exec_location=self.exec_location,
         ) as span:
-            span.inc("request_tokens", count_tokens(req_text))
-            span.inc("request_bytes", len(req_text.encode("utf-8")))
-
-            with span.subtimer("llm_call_ms"):
-                create_kwargs: Dict[str, Any] = {
-                    "model": self.model,
-                    "messages": messages,
-                    "temperature": 0.2,
-                    "max_tokens": self.max_output_tokens,
-                    "stream": True,
-                }
-                if self.provider != "gemini":
-                    create_kwargs["stream_options"] = {"include_usage": True}
-
-                create_call = self.client.chat.completions.create(**create_kwargs)
-                resp = await create_call if inspect.isawaitable(create_call) else create_call
-
-                content = ""
-                usage = None
-                finish_reason: Optional[str] = None
-                self.last_finish_reason = None
-
-                if hasattr(resp, "__aiter__"):
-                    async for chunk in resp:
-                        parsed_usage = extract_chunk_usage(chunk, prev_usage=usage)
-                        if parsed_usage is not None:
-                            usage = parsed_usage
-                        if getattr(chunk, "choices", None) and chunk.choices:
-                            ch0 = chunk.choices[0]
-                            fr = getattr(ch0, "finish_reason", None)
-                            if fr:
-                                finish_reason = str(fr)
-                            if getattr(ch0, "delta", None) and getattr(ch0.delta, "content", None):
-                                content += ch0.delta.content
-                elif hasattr(resp, "choices") and resp.choices:
-                    ch0 = resp.choices[0]
-                    if isinstance(ch0, dict):
-                        fr = ch0.get("finish_reason")
-                        content = str(ch0.get("message", {}).get("content") or "")
-                    else:
-                        fr = getattr(ch0, "finish_reason", None)
-                        msg = getattr(ch0, "message", None)
-                        if msg is not None and getattr(msg, "content", None):
-                            content = str(msg.content)
-                    if fr:
-                        finish_reason = str(fr)
-                elif isinstance(resp, str):
-                    content = resp
-
-            self.last_finish_reason = finish_reason
-            if finish_reason:
-                span.set_field("finish_reason", finish_reason)
-
-            clean_out = self._strip_thinking_and_fences(content)
-            span.inc("response_bytes", len(clean_out.encode("utf-8")))
-            if usage:
-                if usage.get("prompt_tokens") is not None:
-                    span.set_counter("request_tokens", int(usage["prompt_tokens"]))
-                if usage.get("completion_tokens") is not None:
-                    span.set_counter("response_tokens", int(usage["completion_tokens"]))
-                if usage.get("cached_tokens") is not None:
-                    span.set_counter("cached_tokens", int(usage["cached_tokens"]))
-                if usage.get("thinking_tokens") is not None:
-                    span.set_counter("thinking_tokens", int(usage["thinking_tokens"]))
-            else:
-                span.inc("response_tokens", count_tokens(clean_out))
-
-            if finish_reason == "length":
+            self.last_finish_reason = None
+            res = await complete_stateless(
+                self.client,
+                model=self.model,
+                messages=messages,
+                temperature=0.2,
+                max_tokens=self.max_output_tokens,
+                extra_headers=self.extra_headers,
+                span=span,
+            )
+            self.last_finish_reason = res.finish_reason
+            if res.finish_reason == "length":
                 span.fail()
-                raise ValueError("BeliefArchivist response truncated at max_output_tokens (finish_reason='length').")
-
-            return content
+                raise ValueError(
+                    "BeliefArchivist response truncated at max_output_tokens (finish_reason='length')."
+                )
+            return res.text
 
     def _gather_candidate_beliefs(
         self,

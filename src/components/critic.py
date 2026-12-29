@@ -5,8 +5,9 @@ from typing import Any, Dict, Optional
 
 from src.components.base import BaseComponent
 from src.components.notes import DEFAULT_CRITIC_PROMPT
+from src.core.llm import complete_stateless
 from src.utils.config import load_config
-from src.utils.metrics import MetricSpan, count_tokens, infer_exec_location
+from src.utils.metrics import MetricSpan, infer_exec_location
 
 CRITIC_PROMPT_KEY = "prompts/critic"
 
@@ -177,56 +178,23 @@ class CriticComponent(BaseComponent):
             model=getattr(self.agent, "model", None),
             exec_location=exec_loc,
         ) as span:
-            span.inc("request_tokens", count_tokens(prompt, agent=self.agent))
-            span.inc("request_bytes", len(prompt.encode("utf-8")))
-            prev_usage = getattr(self.agent, "last_usage", None)
-            prev_finish_reason = getattr(self.agent, "last_finish_reason", None)
-            prev_reasoning = getattr(self.agent, "last_reasoning", None)
-            prev_debug_stream = getattr(self.agent, "debug_stream", False)
             try:
-                self.agent.debug_stream = False
-                with span.subtimer("llm_call_ms"):
-                    create_kwargs: Dict[str, Any] = {
-                        "model": self.agent.model,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "temperature": 0.7,
-                        "max_tokens": self.max_output_tokens,
-                        "extra_headers": {
-                            "X-Agent-ID": f"{agent_name}-{thread_id}-critic",
-                            "X-Cache-Scope": "stateless",
-                        },
-                        "stream": True,
-                        "stream_options": {"include_usage": True},
-                    }
-                    response_stream = await self.agent.client.chat.completions.create(**create_kwargs)
-                    message = await self.agent._accumulate_stream(response_stream)
-                usage = getattr(self.agent, "last_usage", None) or {}
-                raw_feeling = re.sub(r"<think>.*?</think>", "", message.content or "", flags=re.DOTALL).strip()
-                if "<think>" in raw_feeling:
-                    raw_feeling = raw_feeling.split("<think>", 1)[0].strip()
-                feeling = raw_feeling
-                if usage.get("prompt_tokens"):
-                    span.set_counter("request_tokens", int(usage["prompt_tokens"]))
-                if usage.get("cached_tokens") is not None:
-                    span.set_counter("cached_tokens", int(usage["cached_tokens"]))
-                if usage.get("thinking_tokens") is not None:
-                    span.set_counter("thinking_tokens", int(usage["thinking_tokens"]))
-                elif getattr(self.agent, "last_reasoning", None):
-                    span.set_counter(
-                        "thinking_tokens",
-                        count_tokens(str(self.agent.last_reasoning), agent=self.agent),
-                    )
-                span.inc("response_tokens", usage.get("completion_tokens") or count_tokens(feeling, agent=self.agent))
-                span.inc("response_bytes", len(feeling.encode("utf-8")))
-
-                if feeling and feeling.upper() not in ("PASS", "NONE"):
+                res = await complete_stateless(
+                    self.agent.client,
+                    model=self.agent.model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.7,
+                    max_tokens=self.max_output_tokens,
+                    agent_id=f"{agent_name}-{thread_id}-critic",
+                    span=span,
+                    agent=self.agent,
+                )
+                feeling = res.text.strip()
+                should_inject = bool(feeling and feeling.upper() not in ("PASS", "NONE"))
+                span.set_counter("injected", 1 if should_inject else 0)
+                if should_inject:
                     print(f"[Critic Feeling:{thread_id}]: {feeling}\n")
                     await self.agent.add_message("system", f"[Internal Feeling]: {feeling}")
             except Exception as e:
                 span.fail()
                 print(f"[Critic Error:{thread_id}] {e}")
-            finally:
-                self.agent.last_usage = prev_usage
-                self.agent.last_finish_reason = prev_finish_reason
-                self.agent.last_reasoning = prev_reasoning
-                self.agent.debug_stream = prev_debug_stream

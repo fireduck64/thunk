@@ -1,10 +1,9 @@
-import asyncio
 from typing import List, Callable
-from src.components.base import BaseComponent
-from src.utils.config import load_config
-from src.utils.metrics import MetricSpan, count_tokens
 from google import genai
-from google.genai import types
+from src.components.base import BaseComponent
+from src.core.llm import complete_stateless
+from src.utils.config import load_config
+from src.utils.metrics import MetricSpan
 
 class OracleComponent(BaseComponent):
     """
@@ -56,39 +55,17 @@ class OracleComponent(BaseComponent):
             model=self.model_name,
             exec_location="cloud",
         ) as span:
-            span.inc("request_bytes", len((query or "").encode("utf-8")))
             try:
-                gen_cfg_kwargs = {
-                    "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
-                }
-                if self.enable_google_search:
-                    gen_cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
-
-                with span.subtimer("llm_call_ms"):
-                    response = await self.client.aio.models.generate_content(
-                        model=self.model_name,
-                        contents=query,
-                        config=types.GenerateContentConfig(**gen_cfg_kwargs),
-                    )
-                text = response.text or ""
-                usage_meta = getattr(response, "usage_metadata", None)
-                req_tok = getattr(usage_meta, "prompt_token_count", None) if usage_meta else None
-                resp_tok = getattr(usage_meta, "candidates_token_count", None) if usage_meta else None
-                cached_tok = getattr(usage_meta, "cached_content_token_count", None) if usage_meta else None
-                thought_tok = getattr(usage_meta, "thoughts_token_count", None) if usage_meta else None
-                if req_tok is None:
-                    req_tok = count_tokens(query, agent=agent_obj)
-                if resp_tok is None:
-                    resp_tok = count_tokens(text, agent=agent_obj)
-
-                span.inc("request_tokens", req_tok)
-                span.inc("response_tokens", resp_tok)
-                if cached_tok is not None:
-                    span.inc("cached_tokens", int(cached_tok))
-                if thought_tok is not None:
-                    span.inc("thinking_tokens", int(thought_tok))
-                span.inc("response_bytes", len(text.encode("utf-8")))
-                return text
+                res = await complete_stateless(
+                    self.client,
+                    model=self.model_name,
+                    messages=[{"role": "user", "content": query}],
+                    google_search=self.enable_google_search,
+                    agent_id=f"{agent_name}-{thread_id}-oracle",
+                    span=span,
+                    agent=agent_obj,
+                )
+                return res.text
             except Exception as e:
                 span.fail()
                 error_msg = f"Failed to consult the oracle: {str(e)}"

@@ -7,11 +7,11 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Tuple, Set
-from openai import AsyncOpenAI
 from src.components.base import BaseComponent
 from src.components.subconscious import filter_recall_synthesis
+from src.core.llm import build_llm_client, complete_stateless
 from src.utils.config import load_config
-from src.utils.metrics import MetricSpan, count_tokens, extract_chunk_usage, infer_exec_location
+from src.utils.metrics import MetricSpan, count_tokens, infer_exec_location
 
 
 @dataclass
@@ -90,14 +90,13 @@ class SpreadingActivationComponent(BaseComponent):
         )
         self.persist = bool(persist and self.db_path)
 
-        self.client = AsyncOpenAI(
-            base_url=self.api_url,
+        self.client, _ = build_llm_client(
+            self.config,
+            provider=sub_cfg.get("provider", "openai"),
+            api_url=self.api_url,
             api_key=self.api_key,
-            default_headers={
-                "X-Agent-ID": f"{self.agent_name}-{self.thread_id}-spreading_activation",
-                "X-Cache-Scope": "stateless",
-            },
-            timeout=None,
+            agent_id=f"{self.agent_name}-{self.thread_id}-spreading_activation",
+            stateless=True,
         )
         self.internal_memory_components: List[Any] = []
         self.layer_1_pool: Dict[str, Layer1Item] = {}
@@ -425,26 +424,18 @@ class SpreadingActivationComponent(BaseComponent):
             "OUTPUT: Reply with ONLY the single word NONE, or 1-5 raw distilled recall bullets drawn strictly from `<candidate_memories>`."
         )
 
-        stream = await self.client.chat.completions.create(
+        res = await complete_stateless(
+            self.client,
             model=self.model_name,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.3,
             max_tokens=self.max_output_tokens,
-            extra_body={"think": False, "reasoning_effort": "none"},
-            stream=True,
-            stream_options={"include_usage": True},
+            thinking="off",
+            agent_id=f"{self.agent_name}-{self.thread_id}-spreading_activation",
+            agent=getattr(self, "agent", None),
         )
-
-        content = ""
-        self.last_usage = None
-        async for chunk in stream:
-            parsed_usage = extract_chunk_usage(chunk, prev_usage=self.last_usage)
-            if parsed_usage is not None:
-                self.last_usage = parsed_usage
-            if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
-                content += chunk.choices[0].delta.content
-
-        return filter_recall_synthesis(content, incoming_message, raw_memories)
+        self.last_usage = res.usage or None
+        return filter_recall_synthesis(res.text, incoming_message, raw_memories)
 
     async def _fetch_matches(self, query: str, fetch_count: int) -> List[Dict[str, Any]]:
         """Queries registered internal memory components for up to fetch_count structured matches."""
