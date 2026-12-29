@@ -192,7 +192,7 @@ class DreamerComponent(BaseComponent):
         self.min_new_rows = int(dream_cfg.get("min_new_rows", 20))
         self.min_historical_day_rows = int(dream_cfg.get("min_historical_day_rows", 25))
         self.max_input_tokens = int(dream_cfg.get("max_input_tokens", 900_000))
-        self.max_output_tokens = int(dream_cfg.get("max_output_tokens", 8192))
+        self.max_output_tokens = int(dream_cfg.get("max_output_tokens", 32768))
         self.temperature = float(dream_cfg.get("temperature", 0.7))
 
         raw_thinking = (
@@ -1105,6 +1105,17 @@ class DreamerComponent(BaseComponent):
                     parts_out.append(str(ptxt))
         return "".join(parts_out).strip()
 
+    @staticmethod
+    def _extract_finish_reason(response: Any) -> Optional[str]:
+        candidates = getattr(response, "candidates", None) or []
+        if not candidates:
+            return None
+        fr = getattr(candidates[0], "finish_reason", None)
+        if fr is None:
+            return None
+        name = getattr(fr, "name", None)
+        return str(name or fr).strip() or None
+
     def _emit_audit_event(self, payload: Dict[str, Any]) -> None:
         log_path = self.log_file
         if not log_path:
@@ -1248,6 +1259,15 @@ class DreamerComponent(BaseComponent):
                     return {"status": "error", "error": err_str, "date": today_str}
 
                 raw_text = self._extract_response_text(response)
+                finish_reason = self._extract_finish_reason(response)
+                if finish_reason:
+                    span.set_field("finish_reason", finish_reason)
+                    if "MAX_TOKENS" in finish_reason.upper() or "LENGTH" in finish_reason.upper():
+                        print(
+                            f"[Dreamer] Warning: Gemini dream response hit max_output_tokens={self.max_output_tokens} "
+                            f"(finish_reason={finish_reason})."
+                        )
+
                 usage_meta = getattr(response, "usage_metadata", None)
                 req_tok = getattr(usage_meta, "prompt_token_count", None) if usage_meta else None
                 resp_tok = getattr(usage_meta, "candidates_token_count", None) if usage_meta else None
@@ -1267,8 +1287,9 @@ class DreamerComponent(BaseComponent):
                     span.inc("thinking_tokens", int(thought_tok))
                 span.inc("response_bytes", len(raw_text.encode("utf-8")))
 
-            note_key = self._choose_dream_note_key(today_str, force=force)
-            sections = parse_dream_sections(raw_text, note_key=note_key)
+                note_key = self._choose_dream_note_key(today_str, force=force)
+                sections = parse_dream_sections(raw_text, note_key=note_key)
+                span.set_field("used_xml_fallback", sections["used_fallback"] == "true")
 
             hist = prep["historical"]
             if hist is not None:
@@ -1363,6 +1384,7 @@ class DreamerComponent(BaseComponent):
                 "last_max_log_id": prep["current_max_log_id"],
                 "mind_delivered": mind_delivered,
                 "social_staged": True,
+                "finish_reason": finish_reason,
                 "used_xml_fallback": sections["used_fallback"] == "true",
             }
             self._emit_audit_event(result_summary)

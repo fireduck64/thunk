@@ -68,9 +68,11 @@ def _make_fake_response(
     prompt_tokens: int = 12000,
     output_tokens: int = 650,
     thought_tokens: int = 420,
+    finish_reason: str = "STOP",
 ):
     return SimpleNamespace(
         text=xml_text,
+        candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name=finish_reason))],
         usage_metadata=SimpleNamespace(
             prompt_token_count=prompt_tokens,
             candidates_token_count=output_tokens,
@@ -664,3 +666,10 @@ async def test_graceful_cloud_failure_xml_fallback_and_mqtt_trigger(tmp_path, mo
     dream_notes = [n for n in notes_comp.get_all_notes() if n["key"].startswith("dreams/")]
     assert len(dream_notes) == 1
     assert "Unstructured recovery dream reflection" in dream_notes[0]["content"]
+    assert dreamer.max_output_tokens == 32768
+
+    all_spans = [json.loads(line) for line in metric_files[0].read_text().splitlines() if line.strip()]
+    ok_dream_spans = [s for s in all_spans if s.get("operation") == "dream_cycle" and s.get("error") == 0]
+    assert len(ok_dream_spans) == 1
+    assert ok_dream_spans[0]["finish_reason"] == "STOP"
+    assert ok_dream_spans[0]["used_xml_fallback"] is True
