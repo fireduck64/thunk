@@ -718,6 +718,78 @@ async def test_spreading_activation_burst_resilience_skips_low_similarity_noise(
     assert sa.layer_1_pool["uuid-active-2"].age == 1
 
 
+@pytest.mark.asyncio
+async def test_memory_gardener_grooms_two_candidates_per_scheduled_pass():
+    """
+    Verifies MemoryGardenerComponent defaults to `candidates_per_pass = 2` on scheduled passes,
+    buffers Qdrant scroll pages so remaining ungroomed points aren't dropped, and skips points
+    that were merged/deleted by the first candidate in the batch.
+    """
+    from types import SimpleNamespace
+    from src.components.memory_gardener import MemoryGardenerComponent
+
+    class _BatchQdrantClient:
+        def __init__(self):
+            self.scroll_calls = 0
+            self.stamped = []
+
+        def scroll(self, collection_name, offset=None, limit=10, with_payload=True, with_vectors=False):
+            self.scroll_calls += 1
+            pts = [
+                SimpleNamespace(id="11111111-1111-4111-8111-111111111111", payload={"text": "First memory", "groomed_at": 0}),
+                SimpleNamespace(id="22222222-2222-4222-8222-222222222222", payload={"text": "Exact clone of first memory", "groomed_at": 0}),
+                SimpleNamespace(id="33333333-3333-4333-8333-333333333333", payload={"text": "Distinct third memory", "groomed_at": 0}),
+            ]
+            return pts, None
+
+        def set_payload(self, collection_name, payload, points):
+            self.stamped.extend(points)
+
+    class _BatchVecComp:
+        def __init__(self):
+            self._client = _BatchQdrantClient()
+            self.collection_name = "agent_memory"
+            self.deleted = []
+
+        def inspect_neighbors_by_id(self, point_id, top_k=5, score_threshold=0.88):
+            if point_id == "11111111-1111-4111-8111-111111111111":
+                return True, [
+                    {
+                        "id": "22222222-2222-4222-8222-222222222222",
+                        "content": "Exact clone of first memory",
+                        "score": 0.992,
+                    }
+                ]
+            return True, []
+
+        def upsert_point(self, point_id, content, metadata=None):
+            pass
+
+        def delete_points(self, point_ids):
+            self.deleted.extend(point_ids)
+
+    vc = _BatchVecComp()
+    gardener = MemoryGardenerComponent(
+        tool_interval=2,
+        min_interval_sec=0.0,
+        thread_id="mind",
+        vector_comp=vc,
+    )
+    assert gardener.candidates_per_pass == 2
+
+    await gardener.on_event("tool_executed", {})
+    await gardener.on_event("tool_executed", {})
+    assert gardener.pending_garden is True
+
+    await gardener.on_event("before_llm_call", {})
+    assert gardener.pending_garden is False
+    # Candidate 1 fast-merged & deleted 2222..., and Candidate 2 skipped deleted 2222... and groomed 3333... from the same scroll page!
+    assert vc.deleted == ["22222222-2222-4222-8222-222222222222"]
+    assert "33333333-3333-4333-8333-333333333333" in vc._client.stamped
+    assert vc._client.scroll_calls == 1
+
+
+
 
 
 

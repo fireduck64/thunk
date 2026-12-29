@@ -22,6 +22,7 @@ class MemoryGardenerComponent(BaseComponent):
         self,
         tool_interval: int = 20,
         min_interval_sec: float = 900.0,
+        candidates_per_pass: int = 2,
         thread_id: str = "mind",
         spreading_comp: Any = None,
         vector_comp: Any = None,
@@ -59,6 +60,10 @@ class MemoryGardenerComponent(BaseComponent):
         self.min_interval_sec = float(
             gardener_cfg.get("min_interval_sec", min_interval_sec)
         )
+        self.candidates_per_pass = max(
+            1,
+            int(gardener_cfg.get("candidates_per_pass", candidates_per_pass)),
+        )
 
         self.client = AsyncOpenAI(
             base_url=self.api_url,
@@ -76,6 +81,8 @@ class MemoryGardenerComponent(BaseComponent):
         self.last_run_ts = 0.0
         self.pending_garden = False
         self._qdrant_scroll_offset: Optional[Any] = None
+        self._scroll_buffer: List[Any] = []
+        self._recently_deleted_ids: set[str] = set()
 
     def _discover_components(self) -> None:
         agent_obj = getattr(self, "agent", None)
@@ -105,7 +112,7 @@ class MemoryGardenerComponent(BaseComponent):
                 self.pending_garden = False
                 self.last_run_ts = time.time()
                 try:
-                    await self.run_gardening_pass()
+                    await self.run_gardening_batch()
                 except Exception as e:
                     print(f"[MemoryGardener:{self.thread_id}] Warning during gardening pass: {e}")
 
@@ -197,41 +204,53 @@ class MemoryGardenerComponent(BaseComponent):
             self.vector_comp, "collection", "agent_memory"
         )
         stale_cutoff = now_ts - 86400
-        try:
-            scroll_res = client.scroll(
-                collection_name=collection_name,
-                offset=self._qdrant_scroll_offset,
-                limit=10,
-                with_payload=True,
-                with_vectors=False,
-            )
-            if isinstance(scroll_res, tuple) and len(scroll_res) == 2:
-                points, next_offset = scroll_res
-            else:
-                points, next_offset = (scroll_res or []), None
-            self._qdrant_scroll_offset = next_offset
-        except Exception:
-            self._qdrant_scroll_offset = None
-            return None
-
         from src.components.spreading_activation import Layer1Item
 
-        for pt in points or []:
-            payload = dict(getattr(pt, "payload", None) or {})
-            groomed_at = int(payload.get("groomed_at", 0) or 0)
-            if groomed_at == 0 or groomed_at < stale_cutoff:
-                content = str(payload.get("text") or payload.get("content") or "").strip()
-                if not content:
+        # Check up to 2 scroll pages if buffered points were already freshly groomed
+        for _ in range(2):
+            while self._scroll_buffer:
+                pt = self._scroll_buffer.pop(0)
+                pt_id = str(getattr(pt, "id", "") or "")
+                if not pt_id or pt_id in self._recently_deleted_ids:
                     continue
-                return Layer1Item(
-                    id=str(pt.id),
-                    content=content,
-                    metadata=payload,
-                    hits=1,
-                    age=0,
-                    last_similarity=0.0,
-                    groomed_at=groomed_at,
+                payload = dict(getattr(pt, "payload", None) or {})
+                groomed_at = int(payload.get("groomed_at", 0) or 0)
+                if groomed_at == 0 or groomed_at < stale_cutoff:
+                    content = str(payload.get("text") or payload.get("content") or "").strip()
+                    if not content:
+                        continue
+                    return Layer1Item(
+                        id=pt_id,
+                        content=content,
+                        metadata=payload,
+                        hits=1,
+                        age=0,
+                        last_similarity=0.0,
+                        groomed_at=groomed_at,
+                    )
+
+            try:
+                scroll_res = client.scroll(
+                    collection_name=collection_name,
+                    offset=self._qdrant_scroll_offset,
+                    limit=10,
+                    with_payload=True,
+                    with_vectors=False,
                 )
+                if isinstance(scroll_res, tuple) and len(scroll_res) == 2:
+                    points, next_offset = scroll_res
+                else:
+                    points, next_offset = (scroll_res or []), None
+                self._qdrant_scroll_offset = next_offset
+                self._scroll_buffer = list(points or [])
+            except Exception:
+                self._qdrant_scroll_offset = None
+                self._scroll_buffer = []
+                return None
+
+            if not self._scroll_buffer:
+                return None
+
         return None
 
     def _stamp_qdrant_groomed_at(self, point_id: str, now_ts: int) -> None:
@@ -456,6 +475,7 @@ class MemoryGardenerComponent(BaseComponent):
                     else:
                         self._stamp_qdrant_groomed_at(target.id, now_ts)
                     self.vector_comp.delete_points(redundant_ids)
+                    self._recently_deleted_ids.update(redundant_ids)
                     self._collapse_in_layer1(
                         target,
                         redundant_ids,
@@ -493,6 +513,7 @@ class MemoryGardenerComponent(BaseComponent):
                         target.id, merged_content, updated_meta
                     )
                     self.vector_comp.delete_points(neighbor_ids)
+                    self._recently_deleted_ids.update(neighbor_ids)
                     self._collapse_in_layer1(
                         target,
                         neighbor_ids,
@@ -513,3 +534,16 @@ class MemoryGardenerComponent(BaseComponent):
             if self.spreading_comp and getattr(self.spreading_comp, "persist", False):
                 self.spreading_comp._save_pool_to_db()
             return {"status": "kept_separate", "target_id": target.id}
+
+    async def run_gardening_batch(self, count: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Executes up to `candidates_per_pass` (default 2) candidate checks per scheduled pass."""
+        if len(self._recently_deleted_ids) > 500:
+            self._recently_deleted_ids.clear()
+        n = max(1, int(count if count is not None else self.candidates_per_pass))
+        results: List[Dict[str, Any]] = []
+        for _ in range(n):
+            res = await self.run_gardening_pass()
+            results.append(res)
+            if res.get("status") in ("no_ungroomed_candidates", "skipped_missing_components"):
+                break
+        return results
