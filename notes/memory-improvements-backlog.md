@@ -47,7 +47,19 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 2. Dec 28 Cognitive Review Follow-Ups
+### 2. Situational Lessons / Prospective Reflexes (`"If You Encounter X, Consider Y"` via `record_lesson`)
+- **Motivation (Bridging the Cue-Mismatch Gap):**
+  - Standard semantic memories and `beliefs` are indexed by the **conclusion (`Y`)** (e.g., *"The workspace container is intentionally firewalled behind `workspace-proxy`"*), whereas at the moment the agent is about to repeat a mistake, the active context contains the **symptom or trigger (`X`)** (e.g., *"`tinyproxy` HTTP 403 / `Errno 111` on `127.0.0.1:6333`"* or *"another agent citing a note path like `synthesis/coraline-ending-grammar`"*).
+  - Meanwhile, `skills/` is capped at 10 heavyweight Markdown SOPs that live permanently in the system prompt, so it isn't suited for hundreds/thousands of zero-idle-cost situational reflexes.
+- **Core Concept:**
+  - Store lightweight `"if you encounter X -> consider Y"` mappings (prospective memory / implementation intentions), created via e.g. `record_lesson(when="...", consider="...", belief_id=None)`:
+    - **`when` (`X` — the indexed trigger/cue):** Embedded + FTS5-indexed specifically on the *situation, error signature, or conversational trigger*—matched not just against incoming user messages, but also against **recent tool errors / outputs**!
+    - **`consider` (`Y` — the payload):** Plain actionable reminder text, optionally pointing to a `belief_id` (so if that underlying belief is later `refuted` or `superseded`, dependent lessons automatically retire or flag for review!).
+  - **Lifecycle (`docs/lifecycle.md` alignment):** Track `hit_count`, `last_triggered_at`, cooldown/dedup window (so the same lesson doesn't nag 5 turns in a row), and periodic consolidation/pruning (e.g. via `DreamerComponent` or a background groomer) as lessons graduate into habits or become obsolete.
+
+---
+
+### 3. Dec 28 Cognitive Review Follow-Ups
 - **Dampen Tombstone Gravity in `BeliefGraphComponent.spider_beliefs()`:**
   - Currently `refuted` and `superseded` beliefs average `22–36` activations (vs. `5–10` for `active` beliefs) because `find_seed_ids()` seeds from tombstones equally and `supersedes`/`contradicts` edges traverse with `1.0` hop multiplier (`score = s.score`). Prefer active/tentative/needs-review seeds, apply hop decay (`~0.75`) on retraction edges, and cap tombstones to `<= 2` slots in `[Worldview]`.
 - **5-Turn Sliding Dedup Window on `SpreadingActivationComponent`:**
@@ -57,7 +69,7 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 3. Stop "Self-Poisoning Memory" (Operator Ground Truth vs. Agent Hypotheses)
+### 4. Stop "Self-Poisoning Memory" (Operator Ground Truth vs. Agent Hypotheses)
 - **Problem:** Neither `TieredMemoryComponent` (`core_summary`) nor `ExecutiveAssistantComponent` (`assistant_filing`) distinguishes between **Operator Directives / Immutable Environment Rules** and **Agent Hypotheses / Transient Tool Failures**.
   - `TieredMemoryComponent` instructs the summarizer to *"Aggressively condense or completely discard older, stale information... Prioritize recent events"*, causing older instructions from `fireduck` (e.g., *"use `broken.git` as your shared writable repo"*) to age out while recent failed agent guesses (e.g., trying to `git push` to reference clone `everybody-codes-data.git` on GitHub or SCP to `hoffman2.idre.ucla.edu`) get written into `core_summary` as active blockers.
   - `ExecutiveAssistantComponent` (`assistant_filing`) appends agent error speculation into `assistant/system/infrastructure` (e.g., *"GitHub is blocked by missing PAT / DNS failure"*, *"Vector DB (Qdrant) is DOWN with Errno 111"* after a sandboxed container script tried connecting to `127.0.0.1:6333`), and `assistant_briefing` then repeats those false conclusions back to the agent.
@@ -77,7 +89,7 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 4. Remaining Notes Search & Reference Repo Hygiene
+### 5. Remaining Notes Search & Reference Repo Hygiene
 - **Note Length Surface-Area Bias (`StructuredNotesComponent.execute_search()`):**
   - `StructuredNotesComponent.execute_search()` falls back to a token count scan (`+1.0` per query word found in `value`), mildly favoring very long 20k+ char book notes over short targeted notes.
 - **Reference Repo `.git` Hygiene in Workspace:**
