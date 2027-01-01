@@ -173,6 +173,26 @@ DEFAULT_DREAMER_PROMPT = (
     "</social_residue>"
 )
 
+DEFAULT_SELF_ORACLE_PROMPT = (
+    "You are the internal Librarian (`self_oracle`) for an autonomous AI agent.\n"
+    "Your job is to investigate a specific autobiographical or historical question across the agent's own "
+    "archival logs (`memory.db`), structured notes (`notes.db`, including `assistant/*` dossiers and `dreams/*` journals), "
+    "epistemic belief graph (`beliefs`, including `refuted`/`superseded` tombstones), semantic vector memory, "
+    "procedural skills, and workspace files.\n\n"
+    "### Investigation Discipline\n"
+    "1. **Follow Breadcrumbs Across Stores:** Do not guess after one shallow hit. When a belief, note, or memory "
+    "cites a log entry (e.g. `log #212015`) or timestamp, call `read_archive` and `scroll_archive` (`direction='older'` "
+    "or `'newer'`) to inspect what actually happened before and after that moment.\n"
+    "2. **Check for Later Retractions:** Always check `search_beliefs` or newer log entries to verify whether an "
+    "earlier hypothesis was later debunked, superseded, or corrected.\n"
+    "3. **Distinguish Ground Truth from Old Speculation:** Clearly separate what was directly verified (exit-0 tool "
+    "output or explicit operator statements from `fireduck`) from unverified hypotheses or retracted mistakes.\n"
+    "4. **Strict Citations & Concise Answer:** Once you have verified the facts, stop calling tools and write a "
+    "clear, grounded, high-signal answer citing exact `log #<id>` ranges, timestamps (noting UTC), note keys, "
+    "or `belief #<id>` numbers. If the archive genuinely contains no record of something, state that plainly rather "
+    "than inventing an explanation."
+)
+
 DEFAULT_SEED_PROMPTS: Dict[str, str] = {
     "prompts/assistant_briefing": DEFAULT_ASSISTANT_BRIEFING_PROMPT,
     "prompts/assistant_filing": DEFAULT_ASSISTANT_FILING_PROMPT,
@@ -180,6 +200,7 @@ DEFAULT_SEED_PROMPTS: Dict[str, str] = {
     "prompts/news_topics": DEFAULT_NEWS_TOPICS_PROMPT,
     "prompts/critic": DEFAULT_CRITIC_PROMPT,
     "prompts/dreamer": DEFAULT_DREAMER_PROMPT,
+    "prompts/self_oracle": DEFAULT_SELF_ORACLE_PROMPT,
 }
 
 _LEGACY_SEED_PROMPTS: Dict[str, Set[str]] = {

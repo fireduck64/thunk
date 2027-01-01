@@ -512,6 +512,7 @@ def test_dump_notes_script_and_prefix_filtering(tmp_path):
         "prompts/news_topics",
         "prompts/critic",
         "prompts/dreamer",
+        "prompts/self_oracle",
     }
 
 

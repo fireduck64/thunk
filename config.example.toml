@@ -105,6 +105,21 @@ max_output_tokens = 32768             # Includes Gemini thinking_tokens when thi
 temperature = 0.7
 thinking_level = "HIGH"               # "LOW", "MEDIUM", "HIGH", or "" to omit (never uses thinking_budget)
 
+[self_oracle]
+# Ephemeral, parallel-safe read-only Librarian (`prompts/self_oracle` + `./scripts/query_self.py`; Phase 2: not exposed to mind/social yet)
+enabled = false
+provider = ""                         # Defaults to [llm].provider ("openai" or "gemini")
+api_url = ""                          # Defaults to [llm].api_url when provider = "openai"
+api_key = ""                          # Defaults to [llm].api_key
+gemini_api_key = ""                   # Defaults to [oracle].gemini_api_key or GEMINI_API_KEY when provider = "gemini"
+model = ""                            # Defaults to [llm].model_name (e.g. "qwen4:latest", "gemma4:31b", or "gemini-4-carbon")
+max_concurrent = 4                    # Max parallel Librarian investigations allowed across the GPU fleet
+max_turns = 12                        # Max multi-turn read-only tool steps per investigation
+max_output_tokens = 8192              # Max tokens per Librarian LLM turn
+fold_token_watermark = 40000          # In-memory scratchpad fold threshold if a single investigation grows large
+preload_before = 12                   # Entries pre-loaded before near_log_id / near_time on turn 1
+preload_after = 12                    # Entries pre-loaded after near_log_id / near_time on turn 1
+
 [tokenizer]
 # HuggingFace model path used strictly for token counting in tiered memory
 model_name = "unsloth/gemma-7b"
