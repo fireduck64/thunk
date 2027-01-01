@@ -106,7 +106,7 @@ temperature = 0.7
 thinking_level = "HIGH"               # "LOW", "MEDIUM", "HIGH", or "" to omit (never uses thinking_budget)
 
 [self_oracle]
-# Ephemeral, parallel-safe read-only Librarian (`prompts/self_oracle` + `./scripts/query_self.py`; Phase 2: not exposed to mind/social yet)
+# Ephemeral, parallel-safe read-only Librarian (`self_oracle` tool on mind/social + `prompts/self_oracle` + `./scripts/query_self.py`)
 enabled = false
 provider = ""                         # Defaults to [llm].provider ("openai" or "gemini")
 api_url = ""                          # Defaults to [llm].api_url when provider = "openai"
@@ -117,6 +117,7 @@ max_concurrent = 4                    # Max parallel Librarian investigations al
 max_turns = 12                        # Max multi-turn read-only tool steps per investigation
 max_output_tokens = 8192              # Max tokens per Librarian LLM turn
 fold_token_watermark = 40000          # In-memory scratchpad fold threshold if a single investigation grows large
+wait_timeout_sec = 180.0              # Max inline wait when wait=True before detaching smoothly to background inbox delivery
 preload_before = 12                   # Entries pre-loaded before near_log_id / near_time on turn 1
 preload_after = 12                    # Entries pre-loaded after near_log_id / near_time on turn 1
 

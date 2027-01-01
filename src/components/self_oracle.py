@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import inspect
 import json
 import os
@@ -8,7 +9,7 @@ import re
 import sqlite3
 import time
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 import uuid
 
 from openai.types.chat.chat_completion_message_tool_call import (
@@ -507,6 +508,7 @@ class SelfOracleRunner:
         skills_dir: Optional[str] = None,
         workspace_dir: Optional[str] = None,
         vector_comp: Optional[Any] = None,
+        log_file: Optional[str] = None,
     ):
         self.config = config if config is not None else load_config()
         self.agent_name = (self.config.get("agent") or {}).get("name", "Thunk")
@@ -570,6 +572,7 @@ class SelfOracleRunner:
         self.skills_dir = skills_dir or (self.config.get("skills") or {}).get("skills_dir") or ""
         self.workspace_dir = workspace_dir or (self.config.get("workspace") or {}).get("workspace_dir") or ""
         self.vector_comp = vector_comp
+        self.log_file = log_file
 
         self._injected_client = client
         if client is not None:
@@ -588,6 +591,35 @@ class SelfOracleRunner:
 
         self._semaphore = asyncio.Semaphore(self.max_concurrent)
         self._req_counter = 0
+        self._bg_tasks: Set[asyncio.Task] = set()
+
+    def register_background_task(self, task: asyncio.Task) -> None:
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+
+    async def shutdown(self) -> None:
+        pending = [t for t in list(self._bg_tasks) if not t.done()]
+        self._bg_tasks.clear()
+        for t in pending:
+            t.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    def _emit_audit_event(self, payload: Dict[str, Any]) -> None:
+        if not self.log_file:
+            return
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(self.log_file)), exist_ok=True)
+            entry = {
+                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "thread_id": str(payload.get("caller_thread") or "librarian"),
+                "event": "self_oracle_completed",
+                "payload": payload,
+            }
+            with open(self.log_file, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
+        except Exception as e:
+            print(f"[SelfOracle] Warning writing audit log: {e}")
 
     def _next_request_id(self) -> str:
         self._req_counter += 1
@@ -852,6 +884,9 @@ class SelfOracleRunner:
         near_log_id: Any = None,
         near_time: str = "",
         thread: str = "",
+        request_id: Optional[str] = None,
+        caller_thread: str = "",
+        wait_mode: bool = True,
         trace_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None,
     ) -> SelfOracleResult:
         """
@@ -862,7 +897,7 @@ class SelfOracleRunner:
         if not clean_question:
             raise ValueError("`question` must not be empty.")
 
-        req_id = self._next_request_id()
+        req_id = request_id or self._next_request_id()
         t0 = time.perf_counter()
 
         async with self._semaphore:
@@ -942,6 +977,7 @@ class SelfOracleRunner:
             tool_calls_count = 0
             folds_performed = 0
             final_answer = ""
+            nudged_for_lookup = False
 
             for turn_idx in range(1, self.max_turns + 1):
                 turns_used = turn_idx
@@ -998,7 +1034,32 @@ class SelfOracleRunner:
                     trace_callback("turn_llm_completed", dict(turn_record))
 
                 if not llm_res.tool_calls:
-                    final_answer = (llm_res.text or "").strip()
+                    visible_txt = (llm_res.text or "").strip()
+                    # Guard against local models announcing a plan ("I'll check archival_log...") on Turn 1
+                    # without actually attaching a read-only tool call (or hitting length mid-thought on Turn 1)
+                    if (
+                        not nudged_for_lookup
+                        and turn_idx < self.max_turns
+                        and (
+                            (not visible_txt and llm_res.finish_reason == "length")
+                            or (tool_calls_count == 0 and not preloaded_archive)
+                        )
+                    ):
+                        nudged_for_lookup = True
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "[System Notice] You have not executed any read-only database lookups yet. "
+                                    "Call `search_archive`, `search_notes`, `search_beliefs`, `search_memories`, "
+                                    "or `read_archive` now to verify the facts before answering."
+                                ),
+                            }
+                        )
+                        trace.append(turn_record)
+                        continue
+
+                    final_answer = visible_txt
                     trace.append(turn_record)
                     break
 
@@ -1108,14 +1169,33 @@ class SelfOracleRunner:
                         "answer": final_answer,
                     },
                 )
+            self._emit_audit_event(
+                {
+                    "request_id": req_id,
+                    "caller_thread": caller_thread or "cli",
+                    "question": clean_question,
+                    "near_log_id": parsed_near_id,
+                    "near_time": clean_near_time,
+                    "wait": bool(wait_mode),
+                    "model": self.model,
+                    "provider": self.provider,
+                    "turns_used": turns_used,
+                    "tool_calls_count": tool_calls_count,
+                    "folds_performed": folds_performed,
+                    "duration_ms": total_ms,
+                    "total_usage": total_usage,
+                    "answer_preview": final_answer[:300],
+                }
+            )
             return result
 
 
 class SelfOracleComponent(BaseComponent):
     """
-    Component wrapper for `SelfOracleRunner`.
-    Phase 2: Kept disabled (`enabled = False` -> `get_tools() == []`) so `mind` and `social`
-    do not see `self_oracle` yet while `./scripts/query_self.py` exercises the full engine.
+    Exposes `self_oracle(...)` (the parallel-safe, read-only Librarian) to `mind` and `social` threads.
+    Supports both synchronous inline waiting (`wait=True`, default, with automatic background detach
+    if `wait_timeout_sec` is exceeded) and non-blocking parallel background fan-out (`wait=False`,
+    delivering `[Self-Oracle Librarian Report]` into the calling thread's turn-boundary inbox).
     """
 
     def __init__(
@@ -1123,17 +1203,155 @@ class SelfOracleComponent(BaseComponent):
         thread_id: str = "main",
         enabled: Optional[bool] = None,
         runner: Optional[SelfOracleRunner] = None,
+        wait_timeout_sec: Optional[float] = None,
+        log_file: Optional[str] = None,
     ):
         super().__init__()
         self.config = load_config()
         self.thread_id = (thread_id or "main").strip() or "main"
         so_cfg = self.config.get("self_oracle") or {}
         self.enabled = bool(enabled if enabled is not None else so_cfg.get("enabled", False))
-        self.runner = runner or (SelfOracleRunner(self.config) if self.enabled else None)
+        self.wait_timeout_sec = float(
+            wait_timeout_sec
+            if wait_timeout_sec is not None
+            else so_cfg.get("wait_timeout_sec", 180.0)
+        )
+        self.runner = runner or (
+            SelfOracleRunner(self.config, log_file=log_file) if self.enabled else None
+        )
 
     def get_system_prompt_addition(self) -> str:
-        return ""
+        if not self.enabled or self.runner is None:
+            return ""
+        return (
+            "--- SELF-ORACLE (INTERNAL LIBRARIAN) ---\n"
+            "Use `self_oracle(query, near_log_id=None, near_time='', thread='', wait=True)` whenever you need to "
+            "investigate a specific question about your own past (`archival_log`, notes, dossiers, dreams, beliefs, "
+            "or semantic memories) without flooding your active context window with raw search logs.\n"
+            "- Pass `near_log_id` (e.g. from a `log #212015` citation) or `near_time` when you have an approximate anchor.\n"
+            "- Set `wait=True` (default) to receive the cited report right in this turn, or `wait=False` to fan out "
+            "parallel background investigations that will deliver `[Self-Oracle Librarian Report]` to your inbox when ready.\n"
+            "- You can inspect or tune your Librarian's investigation instructions via `'prompts/self_oracle'`."
+        )
 
     def get_tools(self) -> List[Callable[..., Any]]:
-        # Phase 2: Explicitly not exposed to mind / social yet (Phase 3 enables tool exposure)
-        return []
+        if not self.enabled or self.runner is None:
+            return []
+        return [self.self_oracle]
+
+    @staticmethod
+    def _format_report_block(result: SelfOracleResult) -> str:
+        return (
+            f"[Self-Oracle Librarian Report ({result.request_id} | "
+            f"{result.turns_used} turn(s), {result.tool_calls_count} lookup(s), "
+            f"{result.duration_ms / 1000.0:.1f}s)]\n"
+            f"Question: {result.question}\n\n"
+            f"{result.answer}"
+        )
+
+    def _spawn_inbox_delivery_watcher(
+        self,
+        task: "asyncio.Task[SelfOracleResult]",
+        req_id: str,
+        clean_query: str,
+    ) -> None:
+        caller_core = getattr(self, "agent", None)
+
+        async def _deliver_when_done() -> None:
+            try:
+                res = await task
+                msg = self._format_report_block(res)
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                msg = (
+                    f"[Self-Oracle Librarian Error ({req_id})]\n"
+                    f"Question: {clean_query}\n"
+                    f"Error during investigation: {e}"
+                )
+
+            if caller_core is not None and hasattr(caller_core, "resume"):
+                await caller_core.resume(msg)
+            elif caller_core is not None and hasattr(caller_core, "inbox"):
+                await caller_core.inbox.put(msg)
+                if hasattr(caller_core, "suspended"):
+                    caller_core.suspended.set()
+
+        watcher = asyncio.create_task(_deliver_when_done())
+        if self.runner is not None:
+            self.runner.register_background_task(watcher)
+
+    async def self_oracle(
+        self,
+        query: str,
+        near_log_id: int = None,
+        near_time: str = "",
+        thread: str = "",
+        wait: bool = True,
+    ) -> str:
+        """
+        Dispatches a standalone, read-only internal Librarian investigation across your own `archival_log`,
+        structured notes (`notes.db`, including `assistant/*` and `dreams/*`), belief graph (including
+        retracted tombstones), semantic memories, skills, and workspace files without cluttering your context.
+
+        Args:
+            query: Specific autobiographical or historical question to investigate.
+            near_log_id: Optional `archival_log` ID anchor (e.g. 212015 from a `log #212015` citation) to pre-load.
+            near_time: Optional timestamp anchor (e.g. '2026-12-28 22:20:00Z' or '2026-12-28 14:20:00 PST') to pre-load.
+            thread: Optional thread focus ('mind', 'social', or '' to search across all threads).
+            wait: If True (default), blocks until the Librarian finishes and returns the answer inline.
+                If False, queues the investigation asynchronously in the background (allowing multiple parallel
+                queries) and delivers `[Self-Oracle Librarian Report]` to your inbox when ready.
+        """
+        if not self.enabled or self.runner is None:
+            return "Error: Self-Oracle Librarian is not enabled."
+
+        clean_query = (query or "").strip()
+        if not clean_query:
+            return "Error: `query` must not be empty."
+
+        caller_tid = getattr(getattr(self, "agent", None), "thread_id", None) or self.thread_id
+        req_id = self.runner._next_request_id()
+
+        query_task: "asyncio.Task[SelfOracleResult]" = asyncio.create_task(
+            self.runner.run_query(
+                clean_query,
+                near_log_id=near_log_id,
+                near_time=near_time,
+                thread=thread,
+                request_id=req_id,
+                caller_thread=str(caller_tid),
+                wait_mode=bool(wait),
+            )
+        )
+        self.runner.register_background_task(query_task)
+
+        if not bool(wait):
+            self._spawn_inbox_delivery_watcher(query_task, req_id=req_id, clean_query=clean_query)
+            preview = clean_query[:120] + ("..." if len(clean_query) > 120 else "")
+            return (
+                f"Queued Self-Oracle investigation `{req_id}` for: \"{preview}\". "
+                "The Librarian is researching in the background and will deliver "
+                f"`[Self-Oracle Librarian Report ({req_id})]` to your inbox when complete. "
+                "If you need this answer before replying, call `suspend_until_next_event()` now (or queue "
+                "additional parallel queries / continue independent work)."
+            )
+
+        try:
+            if self.wait_timeout_sec > 0:
+                res = await asyncio.wait_for(
+                    asyncio.shield(query_task),
+                    timeout=self.wait_timeout_sec,
+                )
+            else:
+                res = await query_task
+            return self._format_report_block(res)
+        except asyncio.TimeoutError:
+            self._spawn_inbox_delivery_watcher(query_task, req_id=req_id, clean_query=clean_query)
+            return (
+                f"Self-Oracle investigation `{req_id}` is still digging after {self.wait_timeout_sec:g}s "
+                "and is continuing in the background. Call `suspend_until_next_event()` if you want to wait "
+                f"before replying; `[Self-Oracle Librarian Report ({req_id})]` will arrive in your inbox shortly."
+            )
+        except Exception as e:
+            return f"Error during Self-Oracle investigation `{req_id}`: {e}"

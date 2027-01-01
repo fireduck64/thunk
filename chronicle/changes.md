@@ -39,6 +39,7 @@ Reference notes for the next **Chronicle** mining & chapter-writing session (eve
   - `worldview_injected`
   - `belief_graph_updated`
   - `dream_cycle_completed`
+  - `self_oracle_completed`
 - `message_added` records for `role="assistant"` also include `reasoning` and `model`.
 
 ### E. Qdrant Authentication (`2026-12-16`, commit `bb573e4`)
@@ -48,7 +49,7 @@ Reference notes for the next **Chronicle** mining & chapter-writing session (eve
 - `notes.db` -> `notes` gained `created_log_id INTEGER` and `updated_log_id INTEGER` (pointing to `memory.db` -> `archival_log.id` when notes/dossiers/dreams are created or updated; pre-existing rows remain `NULL`).
 - `memory.db` -> `belief_inbox` gained `source_log_id INTEGER`, Qdrant `agent_memory` payloads now record `archival_log_id`, and `[Worldview]` / `global_search` / `assistant/*` / semantic search surface `log #<id>` citations.
 - `TieredMemoryComponent` now exposes `@read_only_tool` `read_archive` and `scroll_archive` (maintaining per-thread `head` and `tail` cursors over `archival_log`).
-- Added Phase 2 `SelfOracleRunner` (`src/components/self_oracle.py`, seeded `prompts/self_oracle`, and `./scripts/query_self.py` CLI tracer; `component="self_oracle"` metrics) for standalone multi-turn read-only Librarian investigations across `archival_log`, `notes.db`, `beliefs`, Qdrant, `skills/`, and `workspace/`.
+- Added `SelfOracleComponent` & `SelfOracleRunner` (`src/components/self_oracle.py`, `self_oracle` tool on `mind` and `social`, seeded `prompts/self_oracle`, `./scripts/query_self.py` CLI tracer, `component="self_oracle"` metrics, and `self_oracle_completed` JSONL events) for parallel-safe standalone multi-turn read-only Librarian investigations (`wait=True` inline or `wait=False` background inbox fan-out) across `archival_log`, `notes.db`, `beliefs`, Qdrant, `skills/`, and `workspace/`.
 
 ---
 

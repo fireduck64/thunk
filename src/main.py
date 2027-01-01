@@ -33,6 +33,7 @@ from src.components.dreamer import DreamerComponent
 from src.components.file_reader import FileReaderComponent
 from src.components.video_watcher import VideoWatcherComponent, LobsterWatchManager
 from src.components.oracle import OracleComponent
+from src.components.self_oracle import SelfOracleComponent, SelfOracleRunner
 from src.components.image_gen import ImageGenComponent
 from src.components.speaker import SpeakerComponent
 from src.components.robot import RobotComponent
@@ -73,6 +74,7 @@ def _register_thread_components(
     registry: ThreadRegistry = None,
     role: str = "General consciousness thread",
     enabled_components: list = None,
+    shared_self_oracle_runner: SelfOracleRunner = None,
 ):
     sub_mode = config.get("subconscious", {}).get("mode", "standard")
     sa_enabled = config.get("spreading_activation", {}).get("enabled", False)
@@ -182,6 +184,20 @@ def _register_thread_components(
     if _wants("oracle", "oraclecomponent"):
         agent.register_component(OracleComponent())
 
+    so_enabled_cfg = bool(config.get("self_oracle", {}).get("enabled", False))
+    if so_enabled_cfg or (
+        requested is not None
+        and _wants("self_oracle", "selforaclecomponent", "librarian")
+    ):
+        agent.register_component(
+            SelfOracleComponent(
+                thread_id=thread_id,
+                enabled=True,
+                runner=shared_self_oracle_runner,
+                log_file=shared_log_file,
+            )
+        )
+
     ig_enabled_cfg = config.get("image_gen", {}).get("enabled", False)
     if ig_enabled_cfg or (
         requested is not None
@@ -245,6 +261,17 @@ async def main():
     threads_cfg = config.get("threads")
 
     bg_enabled = bool(config.get("belief_graph", {}).get("enabled", False))
+    so_enabled = bool(config.get("self_oracle", {}).get("enabled", False))
+    if not so_enabled and isinstance(threads_cfg, dict):
+        for t_cfg in threads_cfg.values():
+            if isinstance(t_cfg, dict):
+                t_comps = {str(x).strip().lower() for x in (t_cfg.get("components") or [])}
+                if t_comps & {"self_oracle", "selforaclecomponent", "librarian"}:
+                    so_enabled = True
+                    break
+    shared_so_runner = (
+        SelfOracleRunner(config, log_file=shared_log_file) if so_enabled else None
+    )
 
     if not isinstance(threads_cfg, dict) or not threads_cfg:
         agent = AgentCore(thread_id="main")
@@ -254,6 +281,7 @@ async def main():
             thread_id="main",
             shared_tokenizer=shared_tokenizer,
             shared_log_file=shared_log_file,
+            shared_self_oracle_runner=shared_so_runner,
         )
         mqtt_adapter = MQTTAdapter(agent)
         discord_adapter = DiscordAdapter(agent)
@@ -275,6 +303,8 @@ async def main():
             print("\nShutting down gracefully...")
         finally:
             await LobsterWatchManager.shutdown_all()
+            if shared_so_runner is not None:
+                await shared_so_runner.shutdown()
             if monitor_task is not None:
                 monitor_task.cancel()
                 await asyncio.gather(monitor_task, return_exceptions=True)
@@ -316,6 +346,7 @@ async def main():
             registry=registry,
             role=role,
             enabled_components=enabled_components,
+            shared_self_oracle_runner=shared_so_runner,
         )
         coroutines.append(agent.start())
 
@@ -340,6 +371,8 @@ async def main():
         print("\nShutting down gracefully...")
     finally:
         await LobsterWatchManager.shutdown_all()
+        if shared_so_runner is not None:
+            await shared_so_runner.shutdown()
         if monitor_task is not None:
             monitor_task.cancel()
             await asyncio.gather(monitor_task, return_exceptions=True)

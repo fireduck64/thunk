@@ -22,6 +22,9 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
   - Added `DreamerComponent` (`gemini-4-neon`, `max_output_tokens = 32768`, Badger & Raven surreal `<shared_reflection>` + literal `<mind_housekeeping>` + `<social_residue>`), saving protected `dreams/YYYY-MM-DD` notes.
   - Bumped `MemoryGardenerComponent` to 2 candidates/pass with Qdrant scroll-page buffering (`18ba3bb`).
   - Unified all 9 text LLM call sites onto `src/core/llm.py` (`f78f565`), enabling `thinking="off"` across `ExecutiveAssistant` filing & dossier compaction (eliminating the 46% compaction `<think>` truncation failure rate).
+- **Episodic Provenance Breadcrumbs, `read_archive` / `scroll_archive`, & Parallel-Safe `self_oracle` Librarian (Jan 1, Phases 1–3):**
+  - Added `@read_only_tool`, per-thread `head`/`tail` archive tools (`read_archive`, `scroll_archive`), and automatic `archival_log.id` provenance preservation & citations across Qdrant (`archival_log_id`), `notes.db` (`created_log_id`, `updated_log_id`, and `(log #start..#end)` dossier bullets), and `beliefs` (`source_log_id`, `(log #...)` in `[Worldview]`).
+  - Added `SelfOracleRunner` + `SelfOracleComponent` (`self_oracle(query, near_log_id, near_time, thread, wait=True/False)` on `mind` and `social`, seeded `prompts/self_oracle`, and `./scripts/query_self.py` CLI tracer) with `asyncio.Semaphore(max_concurrent)` horizontal fan-out, Turn-1 archive preload, and in-memory scratchpad folding.
 
 ### Open: Briefings that restate the Incoming Event
 - ~20–26% of injected briefings are bullets like "The Incoming Event reports that…". They are new text every turn, so they pass the recent-briefing filter, but add nothing the agent can't already see. `gemma4:e2b` ignores prompt instructions not to do this.
@@ -31,23 +34,7 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ## Remaining Ideas
 
-### 1. Episodic Provenance Breadcrumbs & `self_oracle(...)` ("Cue $\rightarrow$ Dig In" Without Trashing Main Context)
-- **Motivation:** At human scale (`10^6` cue-addressable memories), recalled cues (`[Subconscious Recall]`, Qdrant hits, `[Worldview]` beliefs, `assistant/*` bullets) should act as light recognition triggers that let the agent *dig into* what actually happened in `archival_log` when needed—without dumping `10k–30k` tokens of raw historical log lines directly into `mind` or `social`'s active working window (which wrecks KV prefix cache affinity and forces premature `core_summary` compactions).
-- **Two-Part Plumbing to Design:**
-  1. **Breadcrumbs on Write & Recall:**
-     - Automatically stamp `archival_log_id` (`msg["_db_id"]`, or `[start_id, end_id]` on `messages_evicted`) onto Qdrant payloads in `save_semantic_memory` (and any future passive episodic encoder) and `assistant/*` filings.
-     - Surface compact `[log #<id>]` provenance tags on spidered beliefs (`beliefs.evidence_refs` already stores `archival_log.id`!) and recalled memories.
-  2. **Stateless Autobiographical Sub-Query Tool (`self_oracle`):**
-     - Example signature: `self_oracle(query="What happened with this CUDA failure that was mentioned?", near_db=184210, near_time="last week", thread="")`
-     - Pulls a generous surrounding `archival_log` slice (e.g., `±75–200` rows around `near_db` or `near_time`, with `tool_calls` unpacked and giant tool outputs trimmed) into a **stateless** `complete_stateless(...)` call (`X-Cache-Scope: stateless`) completely outside the main thread's working context, returning only a grounded `150–400` token answer with `[log #...]` citations.
-- **Open Design Questions to Think Through:**
-  - **Anchor Discovery When `near_db` Is Omitted:** If the agent only passes `query` + `near_time="last week"` (or no time at all), should we add an FTS5 index (or timestamp-bounded keyword scan) over `archival_log` to find the top 2–3 matching anchor `id`s and slice `±50` rows around each?
-  - **Model Routing:** Run `self_oracle` on a fast large-window cloud model (`gemini-4-carbon`, easily absorbing `50k–150k` tokens of log context in one shot) vs. the local stateless endpoint?
-  - **Raw Escape Hatch:** Should `self_oracle` be the sole historical log interface on both `mind` and `social`, or should `mind` also have a tiny `±5`-row verbatim peek when exact byte-for-byte text matters?
-
----
-
-### 2. Situational Lessons / Prospective Reflexes (`"If You Encounter X, Consider Y"` via `record_lesson`)
+### 1. Situational Lessons / Prospective Reflexes (`"If You Encounter X, Consider Y"` via `record_lesson`)
 - **Motivation (Bridging the Cue-Mismatch Gap):**
   - Standard semantic memories and `beliefs` are indexed by the **conclusion (`Y`)** (e.g., *"The workspace container is intentionally firewalled behind `workspace-proxy`"*), whereas at the moment the agent is about to repeat a mistake, the active context contains the **symptom or trigger (`X`)** (e.g., *"`tinyproxy` HTTP 403 / `Errno 111` on `127.0.0.1:6333`"* or *"another agent citing a note path like `synthesis/coraline-ending-grammar`"*).
   - Meanwhile, `skills/` is capped at 10 heavyweight Markdown SOPs that live permanently in the system prompt, so it isn't suited for hundreds/thousands of zero-idle-cost situational reflexes.
@@ -59,7 +46,7 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 3. Dec 28 Cognitive Review Follow-Ups
+### 2. Dec 28 Cognitive Review Follow-Ups
 - **Dampen Tombstone Gravity in `BeliefGraphComponent.spider_beliefs()`:**
   - Currently `refuted` and `superseded` beliefs average `22–36` activations (vs. `5–10` for `active` beliefs) because `find_seed_ids()` seeds from tombstones equally and `supersedes`/`contradicts` edges traverse with `1.0` hop multiplier (`score = s.score`). Prefer active/tentative/needs-review seeds, apply hop decay (`~0.75`) on retraction edges, and cap tombstones to `<= 2` slots in `[Worldview]`.
 - **5-Turn Sliding Dedup Window on `SpreadingActivationComponent`:**
@@ -69,7 +56,7 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 4. Stop "Self-Poisoning Memory" (Operator Ground Truth vs. Agent Hypotheses)
+### 3. Stop "Self-Poisoning Memory" (Operator Ground Truth vs. Agent Hypotheses)
 - **Problem:** Neither `TieredMemoryComponent` (`core_summary`) nor `ExecutiveAssistantComponent` (`assistant_filing`) distinguishes between **Operator Directives / Immutable Environment Rules** and **Agent Hypotheses / Transient Tool Failures**.
   - `TieredMemoryComponent` instructs the summarizer to *"Aggressively condense or completely discard older, stale information... Prioritize recent events"*, causing older instructions from `fireduck` (e.g., *"use `broken.git` as your shared writable repo"*) to age out while recent failed agent guesses (e.g., trying to `git push` to reference clone `everybody-codes-data.git` on GitHub or SCP to `hoffman2.idre.ucla.edu`) get written into `core_summary` as active blockers.
   - `ExecutiveAssistantComponent` (`assistant_filing`) appends agent error speculation into `assistant/system/infrastructure` (e.g., *"GitHub is blocked by missing PAT / DNS failure"*, *"Vector DB (Qdrant) is DOWN with Errno 111"* after a sandboxed container script tried connecting to `127.0.0.1:6333`), and `assistant_briefing` then repeats those false conclusions back to the agent.
@@ -89,7 +76,7 @@ Notes from the Nov 14, 2026 log & metrics audit across `data/{thunk,wisp}/{notes
 
 ---
 
-### 5. Remaining Notes Search & Reference Repo Hygiene
+### 4. Remaining Notes Search & Reference Repo Hygiene
 - **Note Length Surface-Area Bias (`StructuredNotesComponent.execute_search()`):**
   - `StructuredNotesComponent.execute_search()` falls back to a token count scan (`+1.0` per query word found in `value`), mildly favoring very long 20k+ char book notes over short targeted notes.
 - **Reference Repo `.git` Hygiene in Workspace:**

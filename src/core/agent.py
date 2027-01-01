@@ -671,6 +671,10 @@ class AgentCore:
                     "timestamp": ("ts", "time", "at"),
                     "camera": ("camera_name", "camera_id", "cam"),
                     "log_id": ("archival_log_id", "db_id", "near_db", "near_id", "entry_id"),
+                    "near_log_id": ("near_db", "near_id", "log_id", "archival_log_id", "db_id"),
+                    "near_time": ("timestamp", "ts", "time", "around_time"),
+                    "query": ("question", "q"),
+                    "wait": ("block", "blocking", "sync"),
                     "direction": ("dir",),
                 }
                 for target_param, aliases in alias_map.items():
