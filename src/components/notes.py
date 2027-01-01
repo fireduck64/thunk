@@ -3,7 +3,8 @@ from typing import List, Callable, Dict, Any, Optional, Set, Tuple
 import os
 import re
 import sqlite3
-from src.components.base import BaseComponent
+from src.components.base import BaseComponent, read_only_tool
+from src.utils.archive import get_active_archival_log_id
 from src.utils.config import load_config
 
 
@@ -221,7 +222,9 @@ class StructuredNotesComponent(BaseComponent):
                     "value TEXT, "
                     "summary TEXT DEFAULT '', "
                     "created_at TEXT, "
-                    "updated_at TEXT"
+                    "updated_at TEXT, "
+                    "created_log_id INTEGER, "
+                    "updated_log_id INTEGER"
                     ")"
                 )
                 cols = [row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()]
@@ -231,6 +234,10 @@ class StructuredNotesComponent(BaseComponent):
                     conn.execute("ALTER TABLE notes ADD COLUMN created_at TEXT")
                 if "updated_at" not in cols:
                     conn.execute("ALTER TABLE notes ADD COLUMN updated_at TEXT")
+                if "created_log_id" not in cols:
+                    conn.execute("ALTER TABLE notes ADD COLUMN created_log_id INTEGER")
+                if "updated_log_id" not in cols:
+                    conn.execute("ALTER TABLE notes ADD COLUMN updated_log_id INTEGER")
                 try:
                     missing_rows = conn.execute(
                         "SELECT key, value FROM notes WHERE summary IS NULL OR summary = ''"
@@ -337,7 +344,13 @@ class StructuredNotesComponent(BaseComponent):
             conn.close()
         return clean_key
 
-    def assistant_put_note(self, key: str, summary: str = "", content: Optional[str] = None) -> str:
+    def assistant_put_note(
+        self,
+        key: str,
+        summary: str = "",
+        content: Optional[str] = None,
+        log_id: Optional[int] = None,
+    ) -> str:
         """
         Internal helper for ExecutiveAssistantComponent to write or update notes under 'assistant/*'.
         Automatically prefixes 'assistant/' if missing and resolves canonical casing.
@@ -353,13 +366,21 @@ class StructuredNotesComponent(BaseComponent):
 
         fts_text = f"{note_summary}\n{note_content}".strip() if note_summary else note_content
         now_iso = _utc_now_iso()
+        resolved_log_id = (
+            int(log_id)
+            if log_id is not None
+            else get_active_archival_log_id(getattr(self, "agent", None))
+        )
         conn = self._connect_db()
         try:
             with conn:
                 conn.execute(
-                    "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at",
-                    (canonical_key, note_content, note_summary, now_iso, now_iso),
+                    "INSERT INTO notes (key, value, summary, created_at, updated_at, created_log_id, updated_log_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, "
+                    "updated_at=excluded.updated_at, "
+                    "updated_log_id=COALESCE(excluded.updated_log_id, notes.updated_log_id)",
+                    (canonical_key, note_content, note_summary, now_iso, now_iso, resolved_log_id, resolved_log_id),
                 )
                 try:
                     conn.execute("DELETE FROM notes_fts WHERE key = ?", (canonical_key,))
@@ -397,7 +418,13 @@ class StructuredNotesComponent(BaseComponent):
             conn.close()
         return clean_key
 
-    def dreamer_put_note(self, key: str, summary: str = "", content: Optional[str] = None) -> str:
+    def dreamer_put_note(
+        self,
+        key: str,
+        summary: str = "",
+        content: Optional[str] = None,
+        log_id: Optional[int] = None,
+    ) -> str:
         """
         Internal helper for DreamerComponent to write protected autobiographical journal notes under 'dreams/*'.
         Returns the resolved canonical key.
@@ -413,13 +440,17 @@ class StructuredNotesComponent(BaseComponent):
 
         fts_text = f"{note_summary}\n{note_content}".strip() if note_summary else note_content
         now_iso = _utc_now_iso()
+        resolved_log_id = int(log_id) if log_id is not None else None
         conn = self._connect_db()
         try:
             with conn:
                 conn.execute(
-                    "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at",
-                    (canonical_key, note_content, note_summary, now_iso, now_iso),
+                    "INSERT INTO notes (key, value, summary, created_at, updated_at, created_log_id, updated_log_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, "
+                    "updated_at=excluded.updated_at, "
+                    "updated_log_id=COALESCE(excluded.updated_log_id, notes.updated_log_id)",
+                    (canonical_key, note_content, note_summary, now_iso, now_iso, resolved_log_id, resolved_log_id),
                 )
                 try:
                     conn.execute("DELETE FROM notes_fts WHERE key = ?", (canonical_key,))
@@ -430,7 +461,13 @@ class StructuredNotesComponent(BaseComponent):
             conn.close()
         return canonical_key
 
-    def assistant_append_note(self, key: str, summary: str, new_points: List[str]) -> str:
+    def assistant_append_note(
+        self,
+        key: str,
+        summary: str,
+        new_points: List[str],
+        log_id: Optional[int] = None,
+    ) -> str:
         """
         Resolves the canonical 'assistant/*' key case-insensitively and appends net-new
         markdown bullet points to the existing note content in Python.
@@ -453,10 +490,15 @@ class StructuredNotesComponent(BaseComponent):
         finally:
             conn.close()
 
+        def _norm_dedup_core(line_text: str) -> str:
+            core_s = line_text.strip().lstrip("-* ").strip()
+            core_s = re.sub(r"\s*\(log #\d+(?:\.\.#?\d+)?\)\s*$", "", core_s, flags=re.IGNORECASE).strip()
+            return core_s.lower()
+
         existing_lines_norm = set()
         if existing_content:
             for line in existing_content.splitlines():
-                stripped = line.strip().lstrip("-* ").strip().lower()
+                stripped = _norm_dedup_core(line)
                 if stripped:
                     existing_lines_norm.add(stripped)
 
@@ -469,8 +511,8 @@ class StructuredNotesComponent(BaseComponent):
                 core = s.lstrip("-* ").strip()
                 if not core:
                     continue
-                core_low = core.lower()
-                if core_low in existing_lines_norm:
+                core_low = _norm_dedup_core(s)
+                if not core_low or core_low in existing_lines_norm:
                     continue
                 existing_lines_norm.add(core_low)
                 bullet = s if (s.startswith("- ") or s.startswith("* ") or s.startswith("#")) else f"- {core}"
@@ -493,7 +535,7 @@ class StructuredNotesComponent(BaseComponent):
                 final_summary = ""
 
         if updated_content.strip() or existing_content is not None:
-            self.assistant_put_note(canonical_key, final_summary, updated_content)
+            self.assistant_put_note(canonical_key, final_summary, updated_content, log_id=log_id)
         return canonical_key
 
     def assistant_get_note(self, key: str) -> Optional[str]:
@@ -517,32 +559,25 @@ class StructuredNotesComponent(BaseComponent):
             conn.close()
 
     def get_all_notes(self) -> List[Dict[str, Any]]:
-        """Returns all notes with key, summary, content, and timestamps for candidate scanning and dumps."""
+        """Returns all notes with key, summary, content, timestamps, and archival_log IDs for candidate scanning and dumps."""
         conn = self._connect_db()
         try:
             with conn:
                 cols = {row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
-                has_summary = "summary" in cols
-                has_timestamps = "created_at" in cols and "updated_at" in cols
-                if has_summary and has_timestamps:
-                    rows = conn.execute(
-                        "SELECT key, value, summary, created_at, updated_at FROM notes ORDER BY key ASC"
-                    ).fetchall()
-                elif has_summary:
-                    rows = [
-                        (k, v, s, None, None)
-                        for k, v, s in conn.execute("SELECT key, value, summary FROM notes ORDER BY key ASC").fetchall()
-                    ]
-                else:
-                    rows = [
-                        (k, v, "", None, None)
-                        for k, v in conn.execute("SELECT key, value FROM notes ORDER BY key ASC").fetchall()
-                    ]
+                sum_expr = "summary" if "summary" in cols else "''"
+                ca_expr = "created_at" if "created_at" in cols else "NULL"
+                ua_expr = "updated_at" if "updated_at" in cols else "NULL"
+                clid_expr = "created_log_id" if "created_log_id" in cols else "NULL"
+                ulid_expr = "updated_log_id" if "updated_log_id" in cols else "NULL"
+                rows = conn.execute(
+                    f"SELECT key, value, {sum_expr}, {ca_expr}, {ua_expr}, {clid_expr}, {ulid_expr} "
+                    "FROM notes ORDER BY key ASC"
+                ).fetchall()
         finally:
             conn.close()
 
         items: List[Dict[str, Any]] = []
-        for k, v, s, created_at, updated_at in rows:
+        for k, v, s, created_at, updated_at, created_log_id, updated_log_id in rows:
             key_str = str(k or "")
             val_str = str(v or "")
             sum_str = self._derive_summary(val_str, explicit_summary=str(s or ""))
@@ -553,6 +588,8 @@ class StructuredNotesComponent(BaseComponent):
                     "content": val_str,
                     "created_at": str(created_at) if created_at else None,
                     "updated_at": str(updated_at) if updated_at else None,
+                    "created_log_id": int(created_log_id) if created_log_id is not None else None,
+                    "updated_log_id": int(updated_log_id) if updated_log_id is not None else None,
                 }
             )
         return items
@@ -644,10 +681,14 @@ class StructuredNotesComponent(BaseComponent):
 
                 # 2. Tokenized multi-keyword scoring across all notes (catches path slashes, substrings, etc.)
                 query_lower = clean_query.lower()
-                rows = conn.execute("SELECT key, value FROM notes").fetchall()
-                for k, v in rows:
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+                ulid_expr = "updated_log_id" if "updated_log_id" in cols else "NULL"
+                note_log_ids: Dict[str, Optional[int]] = {}
+                rows = conn.execute(f"SELECT key, value, {ulid_expr} FROM notes").fetchall()
+                for k, v, ulid in rows:
                     key_str = str(k or "")
                     val_str = str(v or "")
+                    note_log_ids[key_str] = int(ulid) if ulid is not None else None
                     k_low = key_str.lower()
                     v_low = val_str.lower()
 
@@ -680,7 +721,9 @@ class StructuredNotesComponent(BaseComponent):
         results = []
         for key, (_, value) in ranked:
             snippet = self._extract_snippet(value, tokens, max_chars=600)
-            results.append(f"Note '{key}':\n{snippet}")
+            ulid_val = note_log_ids.get(key)
+            log_tag = f" (log #{ulid_val})" if ulid_val is not None else ""
+            results.append(f"Note '{key}'{log_tag}:\n{snippet}")
         return "\n\n".join(results)
 
     def search_notes_structured(
@@ -732,16 +775,17 @@ class StructuredNotesComponent(BaseComponent):
 
                 # 2. Tokenized multi-keyword scoring across notes
                 query_lower = clean_query.lower()
-                cols = [row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()]
-                if "summary" in cols:
-                    rows = conn.execute("SELECT key, value, summary FROM notes").fetchall()
-                else:
-                    rows = [(k, v, "") for k, v in conn.execute("SELECT key, value FROM notes").fetchall()]
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+                sum_expr = "summary" if "summary" in cols else "''"
+                ulid_expr = "updated_log_id" if "updated_log_id" in cols else "NULL"
+                note_log_ids: Dict[str, Optional[int]] = {}
+                rows = conn.execute(f"SELECT key, value, {sum_expr}, {ulid_expr} FROM notes").fetchall()
 
-                for k, v, s in rows:
+                for k, v, s, ulid in rows:
                     key_str = str(k or "")
                     if _is_excluded(key_str):
                         continue
+                    note_log_ids[key_str] = int(ulid) if ulid is not None else None
                     val_str = str(v or "")
                     sum_str = str(s or "")
                     k_low = key_str.lower()
@@ -786,12 +830,14 @@ class StructuredNotesComponent(BaseComponent):
                     "summary": self._derive_summary(val_str, explicit_summary=sum_str),
                     "content": val_str,
                     "score": float(score),
+                    "updated_log_id": note_log_ids.get(key),
                 }
             )
         return out
 
     # --- Tool Implementations ---
 
+    @read_only_tool
     def list_note_keys(self, path: str = "") -> List[Dict[str, Any]]:
         """
         Returns a structured list of note keys and pseudo-directories under the specified path.
@@ -831,6 +877,7 @@ class StructuredNotesComponent(BaseComponent):
         
         return results
 
+    @read_only_tool
     def get_note(self, key: str) -> str:
         """Retrieves the contents of a specific note."""
         conn = self._connect_db()
@@ -866,13 +913,17 @@ class StructuredNotesComponent(BaseComponent):
 
         summary = self._derive_summary(value)
         now_iso = _utc_now_iso()
+        active_log_id = get_active_archival_log_id(getattr(self, "agent", None))
         conn = self._connect_db()
         try:
             with conn:
                 conn.execute(
-                    "INSERT INTO notes (key, value, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, updated_at=excluded.updated_at", 
-                    (key, value, summary, now_iso, now_iso)
+                    "INSERT INTO notes (key, value, summary, created_at, updated_at, created_log_id, updated_log_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, summary=excluded.summary, "
+                    "updated_at=excluded.updated_at, "
+                    "updated_log_id=COALESCE(excluded.updated_log_id, notes.updated_log_id)", 
+                    (key, value, summary, now_iso, now_iso, active_log_id, active_log_id)
                 )
                 try:
                     conn.execute("DELETE FROM notes_fts WHERE key = ?", (key,))

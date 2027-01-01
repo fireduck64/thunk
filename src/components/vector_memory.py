@@ -2,10 +2,11 @@ import sys
 import time
 import uuid
 import requests
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Callable, Dict, Any
 from qdrant_client.models import VectorParams, Distance, PointStruct, PointIdsList
-from src.components.base import BaseComponent
+from src.components.base import BaseComponent, read_only_tool
+from src.utils.archive import get_active_archival_log_id
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan
 from src.utils.qdrant import create_qdrant_client
@@ -190,14 +191,19 @@ class VectorMemoryComponent(BaseComponent):
         """
         print(f"[VectorMemory] Saving memory: {content[:50]}...")
         chunks = self._chunk_text(content)
-        timestamp = datetime.utcnow().isoformat() + "Z"
+        timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         extra_metadata = dict(kwargs.get("metadata") or {})
         extra_metadata.setdefault("memory_type", "deliberate")
-        agent_thread_id = getattr(getattr(self, "agent", None), "thread_id", None)
-        agent_name = getattr(getattr(self, "agent", None), "name", None) or getattr(self, "agent_name", "Thunk")
-        thread_id = getattr(getattr(self, "agent", None), "thread_id", None) or getattr(self, "thread_id", "main") or "main"
+        agent_obj = getattr(self, "agent", None)
+        agent_thread_id = getattr(agent_obj, "thread_id", None)
+        agent_name = getattr(agent_obj, "name", None) or getattr(self, "agent_name", "Thunk")
+        thread_id = agent_thread_id or getattr(self, "thread_id", "main") or "main"
         if agent_thread_id and "thread_id" not in extra_metadata:
             extra_metadata["thread_id"] = agent_thread_id
+        if "archival_log_id" not in extra_metadata:
+            active_log_id = get_active_archival_log_id(agent_obj)
+            if active_log_id is not None:
+                extra_metadata["archival_log_id"] = int(active_log_id)
 
         with MetricSpan(
             operation="vector_save",
@@ -349,10 +355,13 @@ class VectorMemoryComponent(BaseComponent):
                     
                 results = []
                 for i, hit in enumerate(search_result):
-                    text = hit.payload.get('text', '')
-                    timestamp = hit.payload.get('timestamp', 'Unknown Time')
+                    payload = hit.payload or {}
+                    text = payload.get('text', '')
+                    timestamp = payload.get('timestamp', 'Unknown Time')
+                    log_id = payload.get('archival_log_id')
+                    log_part = f", log #{log_id}" if log_id is not None else ""
                     score = round(hit.score, 3)
-                    results.append(f"--- Memory {i+1} (Relevance: {score}, Saved: {timestamp}) ---\n{text}")
+                    results.append(f"--- Memory {i+1} (Relevance: {score}, Saved: {timestamp}{log_part}) ---\n{text}")
                     
                 return "\n\n".join(results)
                 
@@ -360,6 +369,7 @@ class VectorMemoryComponent(BaseComponent):
                 span.fail()
                 return f"Error accessing semantic memory: {str(e)}"
 
+    @read_only_tool
     def dump_semantic_memory(self, limit: int = 10, offset: int = 0) -> str:
         """
         Dumps the raw contents of your personal semantic memory. 
@@ -385,9 +395,12 @@ class VectorMemoryComponent(BaseComponent):
                 
             dump_lines = []
             for i, point in enumerate(result):
-                text = point.payload.get('text', '')
-                timestamp = point.payload.get('timestamp', 'Unknown Time')
-                dump_lines.append(f"--- Record {offset + i + 1} (Saved: {timestamp}) ID: {point.id} ---\n{text}")
+                payload = point.payload or {}
+                text = payload.get('text', '')
+                timestamp = payload.get('timestamp', 'Unknown Time')
+                log_id = payload.get('archival_log_id')
+                log_part = f", log #{log_id}" if log_id is not None else ""
+                dump_lines.append(f"--- Record {offset + i + 1} (Saved: {timestamp}{log_part}) ID: {point.id} ---\n{text}")
                 
             response = "\n\n".join(dump_lines)
             if next_page_offset:

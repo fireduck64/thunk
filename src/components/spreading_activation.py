@@ -385,17 +385,19 @@ class SpreadingActivationComponent(BaseComponent):
         blocks = []
         for idx, item in enumerate(promoted_items, start=1):
             timestamp = item.metadata.get("timestamp", "Unknown Time")
+            log_id = item.metadata.get("archival_log_id")
+            log_part = f", log #{log_id}" if log_id is not None else ""
             sim_str = f"{item.last_similarity:.3f}"
             prio_str = f"{item.priority:.3f}"
             if item.id in recurring_ids:
                 tag = (
                     f"[Recurring Cross-Turn Connection | hits={item.hits}, "
-                    f"priority={prio_str}, similarity={sim_str}, saved={timestamp}]"
+                    f"priority={prio_str}, similarity={sim_str}, saved={timestamp}{log_part}]"
                 )
             else:
                 tag = (
                     f"[Immediate Associative Match | hits={item.hits}, "
-                    f"priority={prio_str}, similarity={sim_str}, saved={timestamp}]"
+                    f"priority={prio_str}, similarity={sim_str}, saved={timestamp}{log_part}]"
                 )
             snippet = (
                 item.content[:1200] + "\n...[truncated]..."
@@ -418,7 +420,8 @@ class SpreadingActivationComponent(BaseComponent):
             "2. EMBRACE DISSONANCE: If candidate memories contain conflicting information or contradictions, do NOT resolve them. List them as competing data points. Friction is a signal.\n"
             "3. ANTI-SMOOTHING: Avoid narrative fillers, corporate phrasing, or 'averaging' the tone. No phrases like 'it appears that,' 'overall,' or 'the party encountered.'\n"
             "4. ZERO INVENTION: Use only the provided `<candidate_memories>`. If no candidate memories genuinely connect to `<incoming_message>`, reply with ONLY the single word: NONE\n"
-            "5. DO NOT ECHO THE INCOMING MESSAGE: Never summarize, repeat, or paraphrase `<incoming_message>`—the agent can already read `<incoming_message>`. Extract ONLY past facts from `<candidate_memories>` that add net-new background.\n\n"
+            "5. DO NOT ECHO THE INCOMING MESSAGE: Never summarize, repeat, or paraphrase `<incoming_message>`—the agent can already read `<incoming_message>`. Extract ONLY past facts from `<candidate_memories>` that add net-new background.\n"
+            "6. PRESERVE LOG CITATIONS: When a candidate memory includes a `log #<id>` provenance tag, include `(log #<id>)` on that recalled bullet.\n\n"
             f"<incoming_message>\n{incoming_message}\n</incoming_message>\n\n"
             f"<candidate_memories>\n{raw_memories}\n</candidate_memories>\n\n"
             "OUTPUT: Reply with ONLY the single word NONE, or 1-5 raw distilled recall bullets drawn strictly from `<candidate_memories>`."

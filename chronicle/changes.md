@@ -44,6 +44,11 @@ Reference notes for the next **Chronicle** mining & chapter-writing session (eve
 ### E. Qdrant Authentication (`2026-12-16`, commit `bb573e4`)
 - Production Qdrant (`127.0.0.1:6333`) now requires `api-key` authentication (`QDRANT_API_KEY` in `../.env` or `[vectordb].api_key` in `../data/*/config.toml`, centralized via `src.utils.qdrant.create_qdrant_client()`). Chronicle scripts currently only read SQLite/JSONL/git/images, so they aren't affected unless a future script queries Qdrant directly.
 
+### F. Episodic Archive Provenance Columns & `read_archive` / `scroll_archive` (`2027-01-01`)
+- `notes.db` -> `notes` gained `created_log_id INTEGER` and `updated_log_id INTEGER` (pointing to `memory.db` -> `archival_log.id` when notes/dossiers/dreams are created or updated; pre-existing rows remain `NULL`).
+- `memory.db` -> `belief_inbox` gained `source_log_id INTEGER`, Qdrant `agent_memory` payloads now record `archival_log_id`, and `[Worldview]` / `global_search` / `assistant/*` / semantic search surface `log #<id>` citations.
+- `TieredMemoryComponent` now exposes `@read_only_tool` `read_archive` and `scroll_archive` (maintaining per-thread `head` and `tail` cursors over `archival_log`).
+
 ---
 
 ## 2. Major Feature & Story Hooks Since `2026-12-08`

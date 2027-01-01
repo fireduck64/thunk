@@ -1,6 +1,6 @@
 import asyncio
 from typing import List, Callable, Dict
-from src.components.base import BaseComponent
+from src.components.base import BaseComponent, read_only_tool
 
 class GlobalSearchComponent(BaseComponent):
     """
@@ -31,6 +31,7 @@ class GlobalSearchComponent(BaseComponent):
     def get_tools(self) -> List[Callable]:
         return [self.global_search]
 
+    @read_only_tool
     async def global_search(self, query: str) -> str:
         """
         Simultaneously searches all available databases (Knowledge Base, Semantic Memory, Structured Notes).

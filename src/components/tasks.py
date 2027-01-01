@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from typing import List, Callable
-from src.components.base import BaseComponent
+from src.components.base import BaseComponent, read_only_tool
 from src.utils.config import load_config
 
 class TaskQueueComponent(BaseComponent):
@@ -98,6 +98,7 @@ class TaskQueueComponent(BaseComponent):
         finally:
             conn.close()
 
+    @read_only_tool
     def list_tasks(self) -> str:
         """Returns the top 10 highest priority tasks currently in the queue, including each task's ID."""
         conn = self._connect_db()

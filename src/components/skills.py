@@ -1,6 +1,6 @@
 import os
 from typing import List, Callable, Dict
-from src.components.base import BaseComponent
+from src.components.base import BaseComponent, read_only_tool
 from src.utils.config import load_config
 
 class SkillComponent(BaseComponent):
@@ -92,6 +92,7 @@ class SkillComponent(BaseComponent):
         """Ensures skill names cannot traverse directories."""
         return bool(name) and os.path.basename(name) == name and "/" not in name and "\\" not in name and ".." not in name
 
+    @read_only_tool
     def list_skills(self) -> List[Dict[str, str]]:
         """
         Lists all available skills and their summaries.
@@ -108,6 +109,7 @@ class SkillComponent(BaseComponent):
             return [{"error": str(e)}]
         return skills
 
+    @read_only_tool
     def load_skill(self, name: str) -> str:
         """
         Loads the full instruction text of a specific skill.

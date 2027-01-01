@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from src.components.base import BaseComponent
 from src.core.llm import build_llm_client, complete_stateless
+from src.utils.archive import get_active_archival_log_id
 from src.utils.config import load_config
 from src.utils.metrics import (
     MetricSpan,
@@ -392,10 +393,16 @@ class BeliefGraphComponent(BaseComponent):
                         stance TEXT NOT NULL,
                         reason TEXT NOT NULL DEFAULT '',
                         processed INTEGER NOT NULL DEFAULT 0,
-                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        source_log_id INTEGER
                     )
                     """
                 )
+                inbox_cols = [
+                    r[1] for r in conn.execute("PRAGMA table_info(belief_inbox)").fetchall()
+                ]
+                if "source_log_id" not in inbox_cols:
+                    conn.execute("ALTER TABLE belief_inbox ADD COLUMN source_log_id INTEGER")
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_belief_inbox_unprocessed "
                     "ON belief_inbox(processed, id)"
@@ -460,15 +467,16 @@ class BeliefGraphComponent(BaseComponent):
             return f"Error: Invalid stance '{stance}'. Must be one of: {allowed}."
 
         clean_reason = (reason or "").strip()
+        source_log_id = get_active_archival_log_id(getattr(self, "agent", None))
         conn = self._connect_db()
         try:
             with conn:
                 conn.execute(
                     """
-                    INSERT INTO belief_inbox (thread_id, claim, stance, reason, processed)
-                    VALUES (?, ?, ?, ?, 0)
+                    INSERT INTO belief_inbox (thread_id, claim, stance, reason, processed, source_log_id)
+                    VALUES (?, ?, ?, ?, 0, ?)
                     """,
-                    (self.thread_id, clean_claim, clean_stance, clean_reason),
+                    (self.thread_id, clean_claim, clean_stance, clean_reason, source_log_id),
                 )
         finally:
             conn.close()
@@ -916,7 +924,8 @@ class BeliefGraphComponent(BaseComponent):
                     b.status,
                     b.confidence,
                     b.revision_note,
-                    MAX(sp.score) AS relevance
+                    MAX(sp.score) AS relevance,
+                    b.evidence_refs
                 FROM spider sp
                 JOIN beliefs b ON b.id = sp.node_id
                 GROUP BY b.id
@@ -924,18 +933,28 @@ class BeliefGraphComponent(BaseComponent):
                 LIMIT :node_budget
                 """
                 rows = conn.execute(sql, params).fetchall()
-                results: List[Dict[str, Any]] = [
-                    {
-                        "id": int(r[0]),
-                        "claim": str(r[1]),
-                        "epistemic_bucket": str(r[2]),
-                        "status": str(r[3]),
-                        "confidence": float(r[4]),
-                        "revision_note": str(r[5] or ""),
-                        "relevance": float(r[6]),
-                    }
-                    for r in rows
-                ]
+                results: List[Dict[str, Any]] = []
+                for r in rows:
+                    ev_list: List[Any] = []
+                    if len(r) > 7 and r[7]:
+                        try:
+                            parsed_ev = json.loads(str(r[7]))
+                            if isinstance(parsed_ev, list):
+                                ev_list = parsed_ev
+                        except Exception:
+                            pass
+                    results.append(
+                        {
+                            "id": int(r[0]),
+                            "claim": str(r[1]),
+                            "epistemic_bucket": str(r[2]),
+                            "status": str(r[3]),
+                            "confidence": float(r[4]),
+                            "revision_note": str(r[5] or ""),
+                            "relevance": float(r[6]),
+                            "evidence_refs": ev_list,
+                        }
+                    )
 
                 if record_access and results:
                     self.record_belief_access([r["id"] for r in results], conn=conn)
@@ -1046,19 +1065,31 @@ class BeliefGraphComponent(BaseComponent):
             status = str(node.get("status") or "active")
             conf = float(node.get("confidence") or 0.0)
             rev = str(node.get("revision_note") or "").strip()
+            raw_refs = node.get("evidence_refs") or []
+            int_refs = [
+                int(x)
+                for x in raw_refs
+                if (isinstance(x, int) and not isinstance(x, bool) and x > 0)
+                or (isinstance(x, str) and x.strip().isdigit() and int(x.strip()) > 0)
+            ]
+            ref_tag = (
+                f" (log {', '.join(f'#{rid}' for rid in int_refs[:3])})"
+                if int_refs
+                else ""
+            )
 
             if status in ("refuted", "superseded"):
                 tag = status.upper()
                 suffix = f" — Reason: {rev}" if rev else ""
-                retracted_lines.append(f"- [{tag}] {claim}{suffix}")
+                retracted_lines.append(f"- [{tag}] {claim}{suffix}{ref_tag}")
             elif status == "needs_review":
                 suffix = f" (Note: {rev})" if rev else " (Dependency recently retracted; verify before relying on this)"
-                review_lines.append(f"- [NEEDS REVIEW | {bucket}, conf={conf:.2f}] {claim}{suffix}")
+                review_lines.append(f"- [NEEDS REVIEW | {bucket}, conf={conf:.2f}] {claim}{suffix}{ref_tag}")
             elif bucket == "lore_mythology":
-                lore_lines.append(f"- [LORE] {claim}")
+                lore_lines.append(f"- [LORE] {claim}{ref_tag}")
             else:
                 state_prefix = "TENTATIVE | " if status == "tentative" else ""
-                active_lines.append(f"- [{state_prefix}{bucket}, conf={conf:.2f}] {claim}")
+                active_lines.append(f"- [{state_prefix}{bucket}, conf={conf:.2f}] {claim}{ref_tag}")
 
         sections: List[str] = []
         if active_lines:
@@ -1358,7 +1389,8 @@ class BeliefArchivist:
             }
 
         combined_text_parts: List[str] = []
-        for _, _, claim, _, reason, _ in inbox_rows:
+        for row in inbox_rows:
+            claim, reason = row[2], row[4]
             combined_text_parts.append(f"{claim} {reason}")
         for _, _, role, content, _ in log_rows:
             c_str = str(content or "")
@@ -1408,10 +1440,13 @@ class BeliefArchivist:
         candidates: List[Dict[str, Any]],
     ) -> str:
         inbox_lines: List[str] = []
-        for row_id, thread_id, claim, stance, reason, created_at in inbox_rows:
+        for row in inbox_rows:
+            row_id, thread_id, claim, stance, reason, created_at = row[:6]
+            src_log_id = row[6] if len(row) > 6 else None
+            src_part = f", source_log_id={src_log_id}" if src_log_id is not None else ""
             reason_part = f" | reason: {reason}" if reason else ""
             inbox_lines.append(
-                f"- [inbox_id={row_id}, thread={thread_id}, stance={stance}, at={created_at}] {claim}{reason_part}"
+                f"- [inbox_id={row_id}, thread={thread_id}, stance={stance}, at={created_at}{src_part}] {claim}{reason_part}"
             )
         inbox_section = "\n".join(inbox_lines) if inbox_lines else "(none)"
 
@@ -1480,9 +1515,13 @@ class BeliefArchivist:
 
         conn = self.graph._connect_db()
         try:
+            inbox_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(belief_inbox)").fetchall()
+            }
+            src_col_expr = "source_log_id" if "source_log_id" in inbox_cols else "NULL AS source_log_id"
             inbox_rows = conn.execute(
-                """
-                SELECT id, thread_id, claim, stance, reason, created_at
+                f"""
+                SELECT id, thread_id, claim, stance, reason, created_at, {src_col_expr}
                 FROM belief_inbox
                 WHERE processed = 0
                 ORDER BY id ASC

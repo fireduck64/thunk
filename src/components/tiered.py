@@ -10,8 +10,9 @@ import json
 from typing import List, Dict, Callable, Any
 from openai.types.chat.chat_completion_message_tool_call import ChatCompletionMessageToolCall, Function
 from transformers import AutoTokenizer
-from src.components.base import BaseComponent
+from src.components.base import BaseComponent, read_only_tool
 from src.core.llm import complete_stateless
+from src.utils.archive import ArchiveLogReader
 from src.utils.config import load_config
 from src.utils.metrics import MetricSpan, count_tokens, infer_exec_location, set_shared_tokenizer
 
@@ -66,6 +67,7 @@ class TieredMemoryComponent(BaseComponent):
         set_shared_tokenizer(self.tokenizer)
         self._last_user_db_id: int | None = None
         self._init_db()
+        self.archive_reader = ArchiveLogReader(self.db_path)
 
     def _connect_db(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=5.0)
@@ -311,8 +313,53 @@ class TieredMemoryComponent(BaseComponent):
             "--- CURRENT CORE SUMMARY ---\n"
             f"{summary}\n"
             "----------------------------\n"
-            "Use this summary to remember past interactions and your current overarching goals."
+            "Use this summary to remember past interactions and your current overarching goals.\n"
+            "When a recalled memory, belief, or note cites an archival log entry (e.g. `log #212015` or a timestamp), "
+            "you can inspect the original episode directly using `read_archive` and page earlier/later with `scroll_archive`."
         )
+
+    def get_tools(self) -> List[Callable]:
+        return [self.read_archive, self.scroll_archive]
+
+    @read_only_tool
+    def read_archive(
+        self,
+        log_id: int = None,
+        timestamp: str = "",
+        before: int = 10,
+        after: int = 10,
+        thread: str = "",
+        search: str = "",
+    ) -> str:
+        """
+        Reads a chronological window of past entries from your immutable `archival_log` (`before` entries earlier
+        and `after` entries later) and sets your thread's `head` (oldest) and `tail` (newest) archive cursors.
+
+        Args:
+            log_id: Optional `archival_log` database ID (e.g. 212015 from a `log #212015` citation).
+            timestamp: Optional target timestamp (e.g. '2026-12-28 22:22:00Z' or '2026-12-28 14:22:00 PST').
+            before: Number of entries earlier in time to include before the anchor (0-50, default 10).
+            after: Number of entries later in time to include after the anchor (0-50, default 10).
+            thread: Optional thread filter ('mind', 'social', or '' for all threads interleaved).
+            search: Optional keyword/phrase search when you don't yet know the exact `log_id` or `timestamp`.
+        """
+        return self.archive_reader.read_archive(
+            log_id=log_id,
+            timestamp=timestamp,
+            before=before,
+            after=after,
+            thread=thread,
+            search=search,
+        )
+
+    @read_only_tool
+    def scroll_archive(self, direction: str = "older", count: int = 15) -> str:
+        """
+        Pages further through `archival_log` from your active `read_archive` window:
+        - `direction='older'` (or 'back'): fetches `count` entries strictly earlier than `head` and moves `head` back.
+        - `direction='newer'` (or 'forward'): fetches `count` entries strictly later than `tail` and moves `tail` forward.
+        """
+        return self.archive_reader.scroll_archive(direction=direction, count=count)
 
     def _count_tokens(self, messages: List[Dict[str, Any]]) -> int:
         """Helper to roughly approximate the token count of a list of messages."""

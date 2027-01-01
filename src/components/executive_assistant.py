@@ -1365,6 +1365,7 @@ class ExecutiveAssistantComponent(BaseComponent):
                             "key": hk,
                             "summary": hit.get("summary") or "",
                             "content": hit.get("content") or "",
+                            "updated_log_id": hit.get("updated_log_id"),
                         }
                     )
 
@@ -1394,17 +1395,20 @@ class ExecutiveAssistantComponent(BaseComponent):
                         seen_qdrant_ids.add(vid)
                     vmeta = vhit.get("metadata") or {}
                     vts = str(vhit.get("timestamp") or vmeta.get("timestamp") or "unknown")
+                    vlog_id = vmeta.get("archival_log_id")
+                    vlog_part = f", log #{vlog_id}" if vlog_id is not None else ""
                     qdrant_hits.append(
                         {
                             "id": vid,
                             "score": vscore,
                             "content": vcontent,
                             "timestamp": vts,
+                            "archival_log_id": vlog_id,
                             "query": q,
                         }
                     )
                     qdrant_blocks.append(
-                        f"--- [Semantic Memory Fallback] (query='{q}', score={vscore:.2f}, saved={vts}) ---\n{vcontent}"
+                        f"--- [Semantic Memory Fallback] (query='{q}', score={vscore:.2f}, saved={vts}{vlog_part}) ---\n{vcontent}"
                     )
 
         audit_record["fts5_hit_keys"] = fts5_hit_keys
@@ -1424,8 +1428,10 @@ class ExecutiveAssistantComponent(BaseComponent):
 
         cand_blocks: List[str] = []
         for c in candidates:
+            ulid = c.get("updated_log_id")
+            log_part = f", log #{ulid}" if ulid is not None else ""
             cand_blocks.append(
-                f"--- Note: {c['key']} (Summary: {c['summary']}) ---\n{c['content']}"
+                f"--- Note: {c['key']} (Summary: {c['summary']}{log_part}) ---\n{c['content']}"
             )
         cand_blocks.extend(qdrant_blocks)
         candidates_section = "\n\n".join(cand_blocks)
@@ -1585,9 +1591,16 @@ class ExecutiveAssistantComponent(BaseComponent):
             return []
 
         transcript_lines: List[str] = []
+        evicted_log_ids: List[int] = []
         for msg in evicted_messages:
             if not isinstance(msg, dict):
                 continue
+            raw_db_id = msg.get("_db_id")
+            if raw_db_id is not None:
+                try:
+                    evicted_log_ids.append(int(raw_db_id))
+                except (TypeError, ValueError):
+                    pass
             role = str(msg.get("role") or "unknown").upper()
             content = self._strip_subconscious_prefix(str(msg.get("content") or "")).strip()
             if content.startswith("[System Clock]") or content.startswith("[System Startup]"):
@@ -1656,13 +1669,27 @@ class ExecutiveAssistantComponent(BaseComponent):
             return []
 
         updates = self._parse_filing_json(raw_response)
+        max_evicted_log_id = max(evicted_log_ids) if evicted_log_ids else None
+        min_evicted_log_id = min(evicted_log_ids) if evicted_log_ids else None
+        range_suffix = ""
+        if min_evicted_log_id is not None and max_evicted_log_id is not None:
+            if min_evicted_log_id == max_evicted_log_id:
+                range_suffix = f" (log #{max_evicted_log_id})"
+            else:
+                range_suffix = f" (log #{min_evicted_log_id}..#{max_evicted_log_id})"
+
         updated_keys: List[str] = []
         for item in updates:
             try:
+                pts_with_ref = [
+                    pt if ("log #" in pt.lower() or not range_suffix) else f"{pt.rstrip()}{range_suffix}"
+                    for pt in item["new_points"]
+                ]
                 canonical_key = self.notes_comp.assistant_append_note(
                     key=item["key"],
                     summary=item["summary"],
-                    new_points=item["new_points"],
+                    new_points=pts_with_ref,
+                    log_id=max_evicted_log_id,
                 )
                 if canonical_key not in updated_keys:
                     updated_keys.append(canonical_key)

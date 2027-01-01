@@ -1281,6 +1281,7 @@ class DreamerComponent(BaseComponent):
                     note_key,
                     summary=journal_summary,
                     content=journal_md,
+                    log_id=prep["current_max_log_id"] or None,
                 )
 
             # Channel 2 (Passive SQLite staging for `social` — NEVER wake `social` at night!)

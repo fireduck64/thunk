@@ -7,7 +7,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import fitz
 from bs4 import BeautifulSoup
 from ebooklib import epub
-from src.components.base import BaseComponent
+from src.components.base import BaseComponent, read_only_tool
 from src.utils.config import load_config
 from src.utils.image import downsize_image_bytes, encode_jpeg_data_url
 from src.utils.metrics import MetricSpan
@@ -29,10 +29,10 @@ This directory contains an automatically updated, read-only snapshot of your own
 - `beliefs`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, claim TEXT, epistemic_bucket TEXT, status TEXT, confidence REAL, revision_note TEXT, evidence_refs TEXT, activation_count INTEGER, created_at DATETIME, updated_at DATETIME, last_accessed_at DATETIME)` — Epistemic belief nodes and retained retraction tombstones (`refuted`, `superseded`, `needs_review`).
 - `beliefs_fts`: FTS5 full-text virtual index over `beliefs(claim, revision_note)`.
 - `belief_edges`: `(source_id INTEGER, target_id INTEGER, relation TEXT, weight REAL, created_at DATETIME, updated_at DATETIME)` — Directed typed belief edges (`depends_on`, `supersedes`, `contradicts`, `related_to`).
-- `belief_inbox`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, claim TEXT, stance TEXT, reason TEXT, processed INTEGER, created_at DATETIME)` — Staging queue for `record_belief` declarations awaiting `BeliefArchivist` review.
+- `belief_inbox`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, claim TEXT, stance TEXT, reason TEXT, processed INTEGER, created_at DATETIME, source_log_id INTEGER)` — Staging queue for `record_belief` declarations awaiting `BeliefArchivist` review.
 
 ### 2. `notes.db` (Structured Notes)
-- `notes`: `(key TEXT PRIMARY KEY, value TEXT, summary TEXT, created_at TEXT, updated_at TEXT)` — Hierarchical key-value scratchpad notes (including `sticky`, read-only `assistant/*` dossiers, protected autobiographical `dreams/YYYY-MM-DD` journal entries written by `DreamerComponent`, and `prompts/*` templates including `prompts/dreamer`) with ISO-8601 UTC creation and update timestamps.
+- `notes`: `(key TEXT PRIMARY KEY, value TEXT, summary TEXT, created_at TEXT, updated_at TEXT, created_log_id INTEGER, updated_log_id INTEGER)` — Hierarchical key-value scratchpad notes (including `sticky`, read-only `assistant/*` dossiers, protected autobiographical `dreams/YYYY-MM-DD` journal entries written by `DreamerComponent`, and `prompts/*` templates including `prompts/dreamer`) with ISO-8601 UTC timestamps and `archival_log.id` provenance pointers.
 
 ### 3. `tasks.db` (Priority Task Queue)
 - `task_queue`: `(id INTEGER PRIMARY KEY AUTOINCREMENT, priority INTEGER, description TEXT)` — Pending autonomous tasks.
@@ -469,6 +469,7 @@ class WorkspaceComponent(BaseComponent):
         except Exception as e:
             return f"Error writing workspace file '{path}': {str(e)}"
 
+    @read_only_tool
     def read_workspace_file(self, path: str, chunk: int = 1) -> str:
         """
         Reads a file (UTF-8 text, PDF page, or EPUB chunk) from your workspace (/home/agent/workspace)
@@ -634,6 +635,7 @@ class WorkspaceComponent(BaseComponent):
         except Exception as e:
             return f"Error viewing workspace image '{path}': {str(e)}"
 
+    @read_only_tool
     def list_workspace_files(self, subdir: str = ".") -> str:
         """
         Lists files and directories inside your workspace (or /home/agent/mind if prefixed with 'mind/').
